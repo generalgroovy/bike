@@ -18,6 +18,18 @@ npm run serve
 
 Open `http://localhost:8080`. Serve the files over HTTP; opening `index.html` directly is not supported because the app uses JavaScript modules. On Windows, use `npm.cmd` if PowerShell blocks `npm.ps1`.
 
+## Architecture and design
+
+Follow a radio call from the desk to a rider. The [full Berlin game](https://github.com/generalgroovy/bike/tree/feature/berlin-playtest) and the classic source in this checkout share the following division of work. The file links below open the classic implementation.
+
+1. **Advance the shift.** [main.js](src/main.js) accumulates elapsed time and advances the simulation in fixed steps. Drawing and refreshing the desk happen on their own schedules. A faster display therefore does not give riders more decision turns per second.
+2. **Choose a job.** [game-radio.js](src/game-radio.js) weighs travel cost, urgency and reward using each rider’s preferences. Deliberation takes time. Before a claim, `resolveDeliberation()` checks that the job is still waiting, still on air and the rider’s radio is on. A promising preview can therefore become a missed opportunity.
+3. **Ride the route.** [game-riders.js](src/game-riders.js) moves the courier along the path and handles pickup, drop-off and breaks. [The game core](src/game-core.js) caches routes from the [indexed street graph](src/graph.js). The cache key includes the city level and routing revision so older paths can be invalidated when the network changes.
+
+**Why keep routing in the simulation?** Riders need the same travel costs whether the player uses the built-in view or a map overlay. A presentation change can then leave the rules of the shift intact.
+
+[Dispatch tests](tests/dispatch-controls.test.js) · [Web and Windows publication](docs/PAGES_PREVIEW.md)
+
 ## Play a shift
 
 1. Choose **Plan first dispatch** in the optional guide. Time stays paused while you compare signals; your first successful broadcast starts the shift. **Resume** starts it explicitly whenever you prefer.

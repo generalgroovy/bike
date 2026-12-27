@@ -305,21 +305,25 @@ function renderSelection() {
   }
   $('#selected-state').dataset.state = advice?.state ?? state.id;
   text('#offer-instruction', d.called ? 'Change broadcast' : 'Broadcast');
-  text('#radio-effect', broadcastDraft?'':d.called?CHANNEL_EFFECTS[d.channel]:'Click once to preview · again to broadcast');
+  text('#radio-effect', broadcastDraft?'':d.called?CHANNEL_EFFECTS[d.channel]:'Choose a channel to preview the offer before sending.');
   $('#radio-effect').hidden=Boolean(broadcastDraft);
   const previewChanged=renderBroadcastPreview(d,forecast);
   for (const button of document.querySelectorAll('[data-radio]')) {
     const channel = button.dataset.radio, cost = channel === 'priority' ? 2 : 1;
     button.disabled = game.gameOver || d.status !== 'waiting' || game.radioUsed() - game.radioCost(d) + cost > game.radioSlots;
     button.title = button.disabled && d.status === 'waiting' ? `${channel.toUpperCase()} needs ${cost} ${cost === 1 ? 'slot' : 'slots'}. Withdraw another call to make room.` : CHANNEL_EFFECTS[channel];
-    button.setAttribute('aria-pressed', String(d.called && d.channel === channel));
+    const live=d.called && d.channel===channel;
+    button.setAttribute('aria-pressed', String(live));
     const previewing=broadcastDraft?.channel===channel;
-    const changed=previewing&&previewChanged;
+    const label={open:'All riders',local:'Nearby',priority:'Priority'}[channel];
+    const action=previewing ? (previewChanged?'Review':'Send call') : 'Preview';
+    const slots=cost===1?'1 slot':'2 slots';
     button.dataset.preview=String(previewing);
-    setWithin(button,'strong',previewing?(changed?'Refresh ↻':'Send call ↗'):{open:'All riders',local:'Nearby',priority:'Priority'}[channel]);
-    setWithin(button,'small',`${d.called&&d.channel===channel?'On air · ':''}${cost} ${cost===1?'slot':'slots'}`);
+    setWithin(button,'strong',previewing?action+(previewChanged?'':' ↗'):label);
+    setWithin(button,'small',`${live?'On air · ':''}${previewing?label+' · ':''}${slots}`);
+    button.setAttribute('aria-describedby',previewing?'forecast-state forecast-rider forecast-detail forecast-confirm':'radio-effect');
     const name = {open:'Broadcast OPEN to all riders',local:'Broadcast LOCAL to nearby riders',priority:'Broadcast PRIORITY for more attention'}[channel];
-    button.setAttribute('aria-label', `${previewing?(changed?'Refresh preview: ':'Send call: '): 'Preview: '}${name} · ${cost} ${cost===1?'slot':'slots'}${d.called&&d.channel===channel?' · on air':''}`);
+    button.setAttribute('aria-label', `${action}: ${name} · ${slots}${live?' · on air':''}`);
   }
   $('#withdraw').hidden = !d.called || d.status !== 'waiting';
   $('#bonus').disabled = game.gameOver || d.status !== 'waiting' || d.sweetened || game.cash < 5;
@@ -367,7 +371,10 @@ function renderBroadcastPreview(d,forecast) {
   const consequences=forecast.rider&&game.offerConsequences?game.offerConsequences(forecast.rider,d):null;
   text('#forecast-detail',consequences?.feasible?`Estimated outcome · ${mode??'Next pickup'} · ~${time(consequences.finishIn)} to deliver. ${forecast.cost} ${forecast.cost===1?'slot':'slots'} until accepted.`:`${row?.reason??forecast.reason??'Riders compare all live offers.'}${Number.isFinite(row?.finishIn)?` · ~${time(row.finishIn)} to deliver`:''}. ${broadcastDraft.channel==='priority'?'2 slots':'1 slot'} until accepted.`);
   renderConsequences($('#forecast-consequences'),consequences?{...consequences,appealReasons:row?.appealReasons??consequences.appealReasons}:null,d);
-  text('#forecast-confirm',changed?'The outlook changed. Click again to review it.':forecast.rider?'Click the same option again to broadcast. Riders still choose.':'Broadcasting will not make an unsuitable route fit.');
+  text('#forecast-confirm',forecast.available===false?'Wait for radio space or withdraw another call.':
+    changed?'The outlook changed. Select Review to refresh without sending.':
+    forecast.rider?'Select Send call to broadcast. Riders still choose whether to accept.':
+    'Adjust the offer or select Send call to broadcast anyway.');
   return changed;
 }
 

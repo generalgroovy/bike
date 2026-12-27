@@ -82,6 +82,22 @@ class DecisionAcceptance(unittest.TestCase):
         self.assertTrue(self.game('g.couriers.every(c=>c.phase==="idle"&&!c.deliveryId&&c.stops.length===0)'))
         self.assertIsNone(self.game('g.deliveries[0].courierId'))
 
+    def test_preview_keeps_live_call_distinct_from_proposed_replacement(self):
+        self.start()
+        self.preview()
+        current = self.page.locator('[data-radio="open"]')
+        current.press('Enter')
+        before = self.snapshot()
+        self.preview('priority')
+        proposed = self.page.locator('[data-radio="priority"]')
+        expect(current.locator('small')).to_have_text('On air · 1 slot')
+        expect(proposed.locator('small')).to_have_text('Priority · 2 slots')
+        expect(proposed).to_have_attribute('aria-describedby', 'forecast-state forecast-rider forecast-detail forecast-confirm')
+        self.page.locator('#cancel-preview').click()
+        expect(proposed).to_have_attribute('aria-describedby', 'radio-effect')
+        expect(proposed.locator('small')).to_have_text('2 slots')
+        self.assertEqual(self.snapshot(), before)
+
     def test_route_preview_fits_phone_and_desktop_and_matches_the_projection(self):
         self.start()
         before = self.snapshot()
@@ -210,6 +226,7 @@ class DecisionAcceptance(unittest.TestCase):
         self.assertEqual(self.game('g.broadcastForecast(g.deliveries[0]).rider.id'), leader)
         expect(self.page.locator('#broadcast-preview')).to_have_attribute('data-changed', 'true')
         expect(self.page.locator('#forecast-confirm')).to_contain_text('outlook changed')
+        expect(self.page.locator('[data-radio="open"] strong')).to_have_text('Review')
         before = self.snapshot()
         self.page.locator('[data-radio="open"]').click()
         self.assertEqual(self.snapshot(), before, 'A changed tour must be reviewed before any call is sent')

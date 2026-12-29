@@ -13,6 +13,7 @@ import { deskFocus } from './desk-focus.js';
 import { RadioDesk } from './radio-desk.js';
 import { renderRiderCards } from './rider-cards.js';
 import { PostcardDesk, renderSetupStamps } from './postcard-desk.js';
+import { ShiftStorage, restoreSelection } from './shift-storage.js';
 import { firstShiftCoach } from './first-shift-coach.js';
 
 const $ = selector => document.querySelector(selector);
@@ -28,7 +29,7 @@ let radioWasPaused=true;
 let wellbeingWasPaused=true, wellbeingRiderId=null;
 let game, renderer, city, lastTime = performance.now(), accumulator = 0, lastUI = 0, lastLog = null;
 let sound = false, faulted = false, helpWasPaused = true, soundWasPaused=true, pointer = null, receiptUntil=0;
-let savedRecord=null, saveEnabled=false, lastSave=0;
+let saves, saveEnabled=false;
 let broadcastDraft=null, inspectedRiderId=null, queueFilter='all', preparingFresh=false;
 const touches=new Map();let pinchDistance=0;
 const postcards=new PostcardDesk({onCue:()=>{if(sound&&!document.hidden)audio.cue('stamp');},onOpen:()=>audio.cancel(),onClose:()=>{accumulator=0;lastTime=performance.now();}});
@@ -56,8 +57,8 @@ function begin(mode, seed = createSeed(), startRegion=$('#start-region').value, 
   if (!restored) game.selectedDeliveryId = game.activeDeliveries()[0]?.id ?? null;
   $('#shift-length').value = mode;
   $('#prepare-shift').dataset.start = mode;
-  updateSetupBrief();
   if (game.fullCity) $('#start-region').value = game.startRegion;
+  updateSetupBrief();
   renderer = new Renderer(canvas, game, { nativeMap: false, minimumMapBand: 'district' });
   $('#region-view').value = '';
   cards.clear(); riderCards.clear();
@@ -77,7 +78,8 @@ function begin(mode, seed = createSeed(), startRegion=$('#start-region').value, 
   url.searchParams.set('ruleset',game.ruleset);
   if(game.fullCity)url.searchParams.set('district',game.startRegion);else url.searchParams.delete('district');
   history.replaceState({}, '', url);
-  if (mode === 'training'&&!restored) focusContract(game.deliveries[0]);
+  if (restored && game.selectedDeliveryId) focusContract(game.deliveryById(game.selectedDeliveryId));
+  else if (mode === 'training') focusContract(game.deliveries[0]);
   else if(game.fullCity&&game.startRegion!=='citywide') {
     const region=city.regions.find(r=>r.id===game.startRegion);renderer.focusBounds(region.bounds);$('#region-view').value=region.id;renderer.focusRegionId=region.id;
   }
@@ -85,14 +87,42 @@ function begin(mode, seed = createSeed(), startRegion=$('#start-region').value, 
   renderer.draw(true);
 }
 
-function saveShift() {
-  if(!game||!saveEnabled)return;
-  try {
-    const key=`send-it:shift:${city.metadata.id}`;
-    if(game.gameOver){localStorage.removeItem(key);savedRecord=null;text('#save-state','Shift complete · download the record in review.');}
-    else {savedRecord=game.exportRun();localStorage.setItem(key,JSON.stringify(savedRecord));text('#save-state','Saved on this device · resume after reloading.');}
-    lastSave=performance.now();
-  }catch {text('#save-state','Saving unavailable in this browser.');}
+const saveMessages = {
+  saved: 'Saved on this device · resume after reloading.',
+  finished: 'Shift complete · download the record in review.',
+  empty: 'Your first offer or time on the clock starts autosaving.',
+  preserved: 'Previous shift kept until you commit an offer or start the clock.',
+  conflict: 'Another tab changed the save. This desk is unsaved. Reload to use the newer save.',
+  unavailable: 'Saving unavailable in this browser. Keep this desk open to continue.'
+};
+
+function saveShift(periodic = false) {
+  if (!game || !saveEnabled) return;
+  const result = saves.save(game, performance.now(), periodic);
+  if (!result) return;
+  text('#save-state', saveMessages[result]);
+  const warning = result === 'conflict' || result === 'unavailable';
+  $('#save-warning').hidden = !warning;
+  if (warning) text('#save-warning', saveMessages[result]);
+}
+
+function checkSavedShift() {
+  saves = new ShiftStorage(city.metadata.id);
+  const state = saves.load();
+  if (state === 'ready') {
+    const record = saves.record;
+    const region = city.regions.find(item => item.id === record.startRegion)?.name;
+    const location = game.fullCity ? region ?? 'Across Berlin' : 'Inner Ring';
+    const progress = record.ticks === 0 ? 'Offers prepared' : (Number.isInteger(record.review?.completed)
+      ? record.review.completed + ' delivered' : 'In progress');
+    $('#resume-saved').hidden = false;
+    text('#resume-saved', 'Resume saved shift · ' + location);
+    text('#resume-summary', progress + ' · ' + (record.mode === 'training' ? '3 min' : '9 min') + ' · paused');
+    $('#resume-summary').hidden = false;
+  } else if (state === 'invalid' || state === 'unavailable') {
+    $('#resume-note').hidden = false;
+    text('#resume-note', state === 'invalid' ? 'The saved shift could not be read. You can still start a new one.' : saveMessages.unavailable);
+  }
 }
 
 function act(action) {
@@ -469,6 +499,7 @@ $('#decision-details').addEventListener('toggle',()=>{if($('#decision-details').
 $('#desk-focus').addEventListener('click',()=>{const {job:id,rider:riderId}=$('#desk-focus').dataset;if(id&&game.deliveryById(id))select(id);else if(riderId){const rider=game.courierById(riderId);if(rider)openRiderWellbeing(rider);}});
 
 function showReview() {
+  saveShift();
   const review = game.shiftReview(), success = review.outcome === 'success', teamLeft=review.outcome==='team-left';
   $('#review-dialog').dataset.outcome=review.outcome;
   text('#result-label', 'SHIFT REVIEW');
@@ -581,7 +612,7 @@ function frame(now) {
       while (accumulator >= FIXED_STEP) { game.update(FIXED_STEP); accumulator -= FIXED_STEP; }
       renderer.draw();
       if (now - lastUI > 125) { render();audio.update(game,{feasibility,panFor:soundPan});renderListening(); lastUI = now; }
-      if (now-lastSave>5000)saveShift();
+      if (!game.gameOver) saveShift(true);
     }
   } catch (error) {
     faulted = true; game.paused = true; $('#fatal-error').hidden = false; throw error;
@@ -643,10 +674,22 @@ function updateSetupBrief() {
   text('#prepare-shift',`Open the ${mode==='training'?'3':'9'}-minute desk ↗`);
   renderSetupStamps(mode,targets[mode==='training'?0:1]);
 }
-$('#new-shift').addEventListener('click', () => { act({ type: 'pause', paused: true });preparingFresh=true;updateSetupBrief(); $('#continue-shift').hidden = false; $('#resume-saved').hidden=true; $('#intro').showModal(); });
+function openNewShift(canContinue) {
+  preparingFresh = true;
+  $('#shift-length').value = game.mode;
+  if (game.fullCity) $('#start-region').value = game.startRegion;
+  updateSetupBrief();
+  $('#continue-shift').hidden = !canContinue;
+  $('#resume-saved').hidden = $('#resume-summary').hidden = $('#resume-note').hidden = true;
+  $('#intro').showModal();
+}
+$('#new-shift').addEventListener('click', () => {
+  act({ type: 'pause', paused: true });
+  openNewShift(true);
+});
 $('#continue-shift').addEventListener('click', () => $('#intro').close());
 $('#shift-length').addEventListener('change', updateSetupBrief);
-$('#prepare-shift').addEventListener('click', () => {
+function prepareShift() {
   const preserve=game.tick===0&&!preparingFresh;
   // The unopened desk is already prepared. Reuse it when setup is unchanged;
   // changing locality, duration or explicitly choosing a new shift still rebuilds.
@@ -660,25 +703,39 @@ $('#prepare-shift').addEventListener('click', () => {
   }
   saveShift();
   if (sound) {audio.ensure();audio.cue('start');}
-});
+}
+
+function requestStart(start) {
+  if (!saveEnabled && !$('#resume-saved').hidden) {
+    const dialog = $('#replace-dialog');
+    dialog.onclose = () => {
+      dialog.onclose = null;
+      if (dialog.returnValue === 'replace') start();
+    };
+    dialog.returnValue = 'cancel';
+    dialog.showModal();
+  } else start();
+}
+$('#prepare-shift').addEventListener('click', () => requestStart(prepareShift));
 $('#help').addEventListener('click', () => { helpWasPaused = game.paused; act({ type: 'pause', paused: true }); $('#help-dialog').showModal(); });
 function closeHelp() { $('#help-dialog').close(); act({ type: 'pause', paused: helpWasPaused }); }
 $('#close-help').addEventListener('click', closeHelp);
 $('#help-dialog').addEventListener('cancel', event => { event.preventDefault(); closeHelp(); });
 ['#intro', '#upgrade-dialog', '#review-dialog'].forEach(id => $(id).addEventListener('cancel', event => event.preventDefault()));
 $('#retry').addEventListener('click', () => {begin(game.mode,game.seed,game.startRegion,null,game.ruleset);saveShift();});
-$('#next-shift').addEventListener('click', () => {$('#review-dialog').close();preparingFresh=true;updateSetupBrief();$('#continue-shift').hidden=true;$('#resume-saved').hidden=true;$('#intro').showModal();});
+$('#next-shift').addEventListener('click', () => {$('#review-dialog').close();openNewShift(false);});
 $('#resume-saved').addEventListener('click',()=>{
-  if(!savedRecord)return;
+  if (!saves.record) return;
   try {
-    const restored=replayRun(savedRecord,{city});
-    restored.dispatch({type:'pause',paused:true});
-    restored.selectedDeliveryId=restored.activeDeliveries()[0]?.id??null;
+    const restored = replayRun(saves.record, {city});
+    if (restored.gameOver) throw Error('This shift already ended');
+    if (!restored.paused) restored.dispatch({type:'pause',paused:true});
+    restored.selectedDeliveryId = restoreSelection(restored, saves.record);
     begin(restored.mode,restored.seed,restored.startRegion,restored);
     saveEnabled=true;saveShift();
     game.flash('Shift restored. Resume when you are ready.',6);
   }catch {
-    $('#resume-saved').hidden=true;$('#resume-note').hidden=false;text('#resume-note','This saved shift could not be restored. Start a fresh shift below.');
+    $('#resume-saved').hidden=$('#resume-summary').hidden=true;$('#resume-note').hidden=false;text('#resume-note','This saved shift could not be restored. Start a fresh shift below.');
   }
 });
 $('#export-run').addEventListener('click', () => {
@@ -795,14 +852,20 @@ window.addEventListener('keydown', event => {
   if (event.key === '0') $('#fit-map').click();
   if (event.key === 'Escape') { game.selectedDeliveryId = game.selectedCourierId = null; render(); }
 });
+function pauseForInterruption() {
+  if (!game || !saveEnabled) return;
+  if (!game.paused) act({type:'pause', paused:true});
+  else saveShift();
+  audio.suspend();
+}
 document.addEventListener('visibilitychange', () => {
   if (!game) return;
   accumulator = 0; lastTime = performance.now();
-  if (document.hidden) { act({ type: 'pause', paused: true }); saveShift();audio.suspend(); }
-  else { game.flash('The desk paused while you were away. Resume when ready.', 8); render(); }
+  if (document.hidden) pauseForInterruption();
+  else if (saveEnabled) { game.flash('The desk paused while you were away. Resume when ready.', 8); render(); }
 });
-window.addEventListener('pagehide', () => { game?.dispatch({ type: 'pause', paused: true });saveShift(); });
-window.addEventListener('send-it:pause-and-save',()=>{if(!game)return;act({type:'pause',paused:true});saveShift();audio.suspend();});
+window.addEventListener('pagehide', pauseForInterruption);
+window.addEventListener('send-it:pause-and-save', pauseForInterruption);
 const params = new URLSearchParams(location.search);
 try {
   const inner=params.get('city')==='inner-ring';
@@ -829,7 +892,7 @@ try {
   const requestedRuleset=params.get('ruleset');
   const ruleset=(inner?['berlin-dispatch-v2',GEOGRAPHIC_RULESET]:FULL_CITY_RULESETS).includes(requestedRuleset)?requestedRuleset:undefined;
   begin(Object.hasOwn(SHIFT_MODES, params.get('mode')) ? params.get('mode') : 'training', params.get('seed') || createSeed(),undefined,null,ruleset);
-  try {const record=JSON.parse(localStorage.getItem(`send-it:shift:${city.metadata.id}`));if(record?.city===city.metadata.id&&record.ticks>0&&!record.review?.outcome){savedRecord=record;$('#resume-saved').hidden=false;text('#resume-saved',`Resume saved ${record.mode==='training'?'first shift':'Berlin shift'} · paused`);}}catch{}
+  checkSavedShift();
   $('#map-loading').hidden=true;$('#intro').showModal();performance.mark('send-it:desk-ready');requestAnimationFrame(frame);
 } catch(error) {
   console.error('Berlin map startup failed',error);

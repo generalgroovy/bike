@@ -56,6 +56,7 @@
       <div id="delivery-receipt" class="delivery-receipt" role="status" hidden><span class="receipt-stamp">DELIVERED ✓</span><strong id="receipt-title"></strong><span id="receipt-address"></span><small id="receipt-result"></small></div>
 
       <section id="radio-exchange" class="radio-exchange" aria-label="Radio conversation" hidden><div class="radio-heading"><span><i aria-hidden="true"></i> <span id="radio-event-label">DESK RADIO</span></span><button id="radio-job" title="Show this job"></button><button id="dismiss-radio" aria-label="Dismiss radio conversation">×</button></div><div id="radio-lines" aria-live="polite" aria-atomic="true"></div></section>
+      <div id="save-warning" role="alert" hidden></div>
       <div class="map-bottom"><span id="notice" role="status"></span></div>
       </div>
       <section class="team-section" aria-labelledby="team-title"><div class="panel-heading"><h2 id="team-title">Riders</h2></div><div id="team-list"></div></section>
@@ -94,15 +95,25 @@
 
   <dialog id="intro" class="welcome">
     <span class="eyebrow">POSTCARDS FROM THE BERLIN DESK</span><h2>Choose your shift</h2>
+    <button id="resume-saved" class="resume-saved" aria-describedby="resume-summary" hidden>Resume saved shift</button>
+    <p id="resume-summary" class="fine-print" hidden></p>
+    <p id="resume-note" class="fine-print" role="status" hidden></p>
     <label class="start-region-field">Shift length<select id="shift-length"><option value="training">3 minutes · 6 deliveries</option><option value="standard">9 minutes · 26 deliveries</option></select></label>
     <label id="start-region-field" class="start-region-field">Starting locality<select id="start-region"><option value="citywide">Across Berlin · Mitte / Spandau / Köpenick</option></select></label>
-    <button id="resume-saved" class="resume-saved" hidden>Resume saved shift</button><p id="resume-note" class="fine-print" role="status" hidden></p>
     <div id="setup-stamps" class="setup-stamps" aria-label="Optional shift achievements"></div>
     <p class="fine-print setup-note">Clock stays paused until you press Start shift.</p>
     <button id="prepare-shift" class="primary" data-start="training">Open the 3-minute desk ↗</button>
     <button id="continue-shift" class="text-button" hidden>Back to my current shift</button>
   </dialog>
 
+  <dialog id="replace-dialog" aria-labelledby="replace-title">
+    <h2 id="replace-title">Start a different shift?</h2>
+    <p>Your first offer or time on the clock will replace the saved shift for this map. Your postcards stay in the album.</p>
+    <form method="dialog" class="review-actions">
+      <button value="cancel" autofocus>Go back</button>
+      <button class="primary" value="replace">Open a new desk</button>
+    </form>
+  </dialog>
   <dialog id="help-dialog">
     <h2>How to play</h2>
     <details id="coach-panel" open><summary>First shift guide</summary><div id="coach" role="status"></div></details>

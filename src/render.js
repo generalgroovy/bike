@@ -35,8 +35,12 @@ export class Renderer extends Camera{
     this.ctx=canvas.getContext('2d');
     this.ctx.setTransform(this.dpr,0,0,this.dpr,0,0);
     this.riderTrails=new Map();
-    this.renderEdges=prepareEdges(game);
-    this.streetLabelGroups=prepareLabelGroups(this.renderEdges);
+    // Geographic maps build their own tiled paths and label candidates.
+    // Only the classic renderer needs endpoint bounds and grouped segments.
+    if (!game.cityData) {
+      this.renderEdges=prepareEdges(game);
+      this.streetLabelGroups=prepareLabelGroups(this.renderEdges);
+    }
     this.frameWorldBounds=this.visibleWorldBounds(80);
     this.lastDrawAt=-Infinity;
     this.renderStats={frames:0,culledEdges:0,drawnEdges:0};

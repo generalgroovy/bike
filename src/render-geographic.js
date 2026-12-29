@@ -43,6 +43,7 @@ function prepare(r) {
     }
   }
   layers.labels=[...labels.values()].sort((a,b)=>Number(b.major)-Number(a.major)||b.length-a.length);
+  layers.parkLabels=[...ctx.parks].sort((a,b)=>b.area-a.area);
   layers.tiles=tiles?[...tiles.values()]:null;
   layers.canvas=document.createElement('canvas');r.geographicLayers=layers;return layers;
 }
@@ -79,21 +80,27 @@ export function drawGeographicMap(r) {
     stroke(c,layers.boundary,'#597b60',2/s,[6/s,4/s]);
     // Place labels in screen coordinates so type remains legible at every scale.
     c.setTransform(r.dpr,0,0,r.dpr,0,0);
+    // A label whose center is outside the usable map can never fit. Reject it
+    // before setting a canvas font or asking the browser to measure the text.
+    const fits=(x,y,w=0,h=0)=>x>=8&&y>=85&&x+w<=r.viewWidth-8&&y+h<=r.viewHeight-105;
     const occupied=[],reserve=(x,y,w,h)=> {
       const box={x:x-w/2,y:y-h/2,w,h};
-      if (box.x<8||box.y<85||box.x+w>r.viewWidth-8||box.y+h>r.viewHeight-105||occupied.some(b=>box.x<b.x+b.w+6&&box.x+w>b.x-6&&box.y<b.y+b.h+6&&box.y+h>b.y-6)) return false;
+      if (!fits(box.x,box.y,w,h)||occupied.some(b=>box.x<b.x+b.w+6&&box.x+w>b.x-6&&box.y<b.y+b.h+6&&box.y+h>b.y-6)) return false;
       occupied.push(box);return true;
     };
     const label=(name,p,size,color,weight=600)=> {
-      const xy=r.worldToScreen(...p);c.font=`${weight} ${size}px system-ui`;
+      const xy=r.worldToScreen(...p);
+      if (!fits(xy.x,xy.y)) return;
+      c.font=`${weight} ${size}px system-ui`;
       if (!reserve(xy.x,xy.y,c.measureText(name).width,size+4)) return;
       c.textAlign='center';c.textBaseline='middle';c.lineWidth=3;c.strokeStyle='#f4f0e6';c.strokeText(name,xy.x,xy.y);c.fillStyle=color;c.fillText(name,xy.x,xy.y);
     };
     for (const d of (g.fullCity&&r.zoom<2.2?layers.boroughs:layers.regions)) if (!d.areaKm2||d.areaKm2>.2) label(d.name.toLocaleUpperCase('de'),d.center,r.zoom<1.5?10:12,'#536b64',750);
-    if (s>.3) for (const p of [...g.cityData.context.parks].sort((a,b)=>b.area-a.area)) if (p.area*s*s/100>4000) label(p.name,p.center,10,'#51704a');
+    if (s>.3) for (const p of layers.parkLabels) if (p.area*s*s/100>4000) label(p.name,p.center,10,'#51704a');
     if (s>.5) for (const l of layers.labels) {
       if (l.length*s<35) continue;
       const a=r.worldToScreen(...l.a),b=r.worldToScreen(...l.b),x=(a.x+b.x)/2,y=(a.y+b.y)/2;
+      if (!fits(x,y)) continue;
       c.font=`${l.major?600:450} 10px system-ui`;const w=c.measureText(l.name).width;
       if (w>l.length*s*2.5) continue;
       let angle=Math.atan2(b.y-a.y,b.x-a.x);if (angle>Math.PI/2||angle<-Math.PI/2) angle+=Math.PI;

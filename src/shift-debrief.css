@@ -1,0 +1,38 @@
+#shift-debrief {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 22px;
+  margin: 16px 0;
+  padding: 14px;
+  background: #edf2e8;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.debrief-example { flex: 1 1 280px; min-width: 0 }
+.debrief-example h3 { margin: 0; font: 600 18px/1.2 Georgia, serif }
+.debrief-example p { margin: 4px 0 0; font-size: 13px }
+.debrief-example p + p { color: #426352; font-size: 12px }
+.debrief-causes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding-top: 9px;
+  margin: 10px 0 0;
+  border-top: 1px dashed #9fb5a4;
+  text-align: center;
+}
+.debrief-causes > div { display: flex; flex-direction: column-reverse; justify-content: flex-end }
+.debrief-causes dt { color: #425f52; font-size: 11px }
+.debrief-causes dd { margin: 0 0 2px; font: 600 17px Georgia, serif }
+.debrief-comparison { flex: 1 1 260px; width: 100%; min-width: 0; border-collapse: collapse; table-layout: fixed; font-size: 12px }
+.debrief-comparison :is(th, td) { padding: 4px 3px; text-align: right }
+.debrief-comparison th:first-child { text-align: left }
+.debrief-comparison tbody th { font-weight: 500 }
+.debrief-comparison tr + tr, .debrief-comparison tbody { border-top: 1px solid #cedbcf }
+.debrief-comparison tr > :last-child { color: #215940; font-weight: 700 }
+@media (max-width: 480px) {
+  #shift-debrief { padding: 12px 9px }
+  .debrief-comparison :is(th, td) { padding-inline: 1px }
+}

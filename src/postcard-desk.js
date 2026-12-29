@@ -1,4 +1,5 @@
 import { postcardFor, makeChallengeURL, challengeURLForPostcard, collectPostcard, normalizePostcardCollection, POSTCARD_STORAGE_KEY } from './shift-postcard.js';
+import { renderShiftDebrief } from './shift-debrief.js';
 import { renderPostcardSVG } from './postcard-art.js';
 
 const $ = selector => document.querySelector(selector);
@@ -62,7 +63,9 @@ export class PostcardDesk {
     const caption=document.createElement('p');caption.className='postcard-caption';caption.textContent=this.card.stamps.map(s=>`${s.earned?'✓':'○'} ${s.label} ${Math.min(s.value,s.target)}/${s.target}`).join(' · ');
     $('#review-postcard').replaceChildren(image,caption);
     if(!this.saved){
-      try{const collection=collectPostcard(this.readCollection(),this.card);localStorage.setItem(POSTCARD_STORAGE_KEY,JSON.stringify(collection));put($('#postcard-save-status'),collection.some(card=>card.id===this.card.id)?'Best attempt kept in Menu → Stamps & postcards.':'This shift could not fit in the device album. Save its postcard as a file instead.');}
+      const previous = this.readCollection();
+      renderShiftDebrief($('#shift-debrief'), game, this.card, previous.find(card => card.id === this.card.id));
+      try{const collection=collectPostcard(previous,this.card);localStorage.setItem(POSTCARD_STORAGE_KEY,JSON.stringify(collection));put($('#postcard-save-status'),collection.some(card=>card.id===this.card.id)?'Best attempt kept in Menu → Stamps & postcards.':'This shift could not fit in the device album. Save its postcard as a file instead.');}
       catch{put($('#postcard-save-status'),'Device storage is unavailable. You can still save this postcard as a file.');}
       this.saved=true;
     }

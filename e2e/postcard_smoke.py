@@ -201,6 +201,11 @@ class PostcardAcceptance(unittest.TestCase):
         self.assertTrue(self.page.locator('.postcard-image').evaluate('el=>el.complete&&el.naturalWidth===960'))
         record = self.game('g.exportRun()')
         self.assertGreater(record['review']['completed'], 0)
+        example = self.page.locator('#shift-debrief .debrief-example')
+        expect(example).to_be_visible()
+        job_id = example.get_attribute('data-job')
+        self.assertTrue(self.game(f"!!g.deliveryById('{job_id}')"))
+        expect(self.page.locator('table.debrief-comparison')).to_have_count(0)
         collection = self.page.evaluate("JSON.parse(localStorage.getItem('send-it:postcards:v1'))")
         self.assertEqual(len(collection), 1)
         self.assertEqual(collection[0]['completed'], record['review']['completed'])
@@ -221,6 +226,28 @@ class PostcardAcceptance(unittest.TestCase):
         self.page.locator('#postcard-progress').click()
         self.page.locator('#postcard-album summary').click()
         expect(self.page.locator('#postcard-collection li')).to_have_count(1)
+
+    def test_retry_compares_the_previous_card_and_distinguishes_unbroadcast_misses(self):
+        self.start()
+        for attempt in range(2):
+            # Real fixed steps, no calls. The riders may leave with open work.
+            self.game("""(()=>{g.dispatch({type:'pause',paused:false});
+                for(let i=0;i<12000&&!g.gameOver;i++){
+                    if(g.upgradePending)g.dispatch({type:'upgrade',id:'legs'});
+                    g.update(1/60);
+                }return true;})()""")
+            expect(self.page.locator('#review-dialog')).to_be_visible(timeout=30000)
+            self.assertGreater(self.game('g.failed'), 0)
+            expect(self.page.locator('.debrief-causes [data-kind=never-called] dd')).to_have_text(str(self.game('g.failed')))
+            expect(self.page.locator('.debrief-comparison')).to_have_count(attempt)
+            if not attempt:
+                self.page.locator('#retry').click()
+        expect(self.page.locator('.debrief-comparison')).to_contain_text('Previous best')
+        for width in [1280,390,320]:
+            self.page.set_viewport_size({'width':width,'height':720})
+            self.page.locator('#shift-debrief').scroll_into_view_if_needed()
+            self.assertTrue(self.page.locator('#review-dialog').evaluate('el=>el.scrollWidth<=el.clientWidth+1'))
+            self.page.screenshot(path=str(REPORTS/f'debrief-{width}.png'))
 
     def test_legacy_link_retry_and_explicit_next_shift_keep_correct_rules(self):
         self.page.goto(self.base + '/?city=berlin&district=mitte&seed=OLD-RIDE&mode=training&ruleset=berlin-dispatch-v6')

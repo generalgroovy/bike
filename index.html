@@ -103,16 +103,26 @@
     </aside>
   </main>
 
-  <dialog id="intro" class="welcome">
-    <span class="eyebrow">POSTCARDS FROM THE BERLIN DESK</span><h2>Choose your shift</h2>
+  <dialog id="intro" class="welcome" aria-labelledby="setup-title">
+    <header class="setup-heading">
+      <div><span class="eyebrow">SEND IT · BERLIN</span><h2 id="setup-title">Choose your shift</h2></div>
+      <span class="setup-bike" aria-hidden="true"></span>
+    </header>
+    <p class="setup-intro">You make the radio calls. Three couriers decide which jobs to take.</p>
     <button id="resume-saved" class="resume-saved" aria-describedby="resume-summary" hidden>Resume saved shift</button>
     <p id="resume-summary" class="fine-print" hidden></p>
     <p id="resume-note" class="fine-print" role="status" hidden></p>
     <label class="start-region-field">Shift length<select id="shift-length"><option value="training">3 minutes · 6 deliveries</option><option value="standard">9 minutes · 26 deliveries</option></select></label>
-    <label id="start-region-field" class="start-region-field">Starting locality<select id="start-region"><option value="citywide">Across Berlin · Mitte / Spandau / Köpenick</option></select></label>
+    <label id="start-region-field" class="start-region-field">Starting locality<select id="start-region"><option value="citywide">Across Berlin · 3 bases · 9 min</option></select></label>
+    <p id="locality-note" class="fine-print" role="status" hidden></p>
     <div id="setup-stamps" class="setup-stamps" aria-label="Optional shift achievements"></div>
     <p class="fine-print setup-note">Clock stays paused until you press Start shift.</p>
     <button id="prepare-shift" class="primary" data-start="training">Open the 3-minute desk ↗</button>
+    <button id="daily-shift" hidden>
+      <svg aria-hidden="true" focusable="false"><path fill-rule="evenodd" vector-effect="non-scaling-stroke"/></svg>
+      <span><small></small><strong></strong><span class="daily-best"></span></span>
+      <span class="daily-arrow" aria-hidden="true">↗</span>
+    </button>
     <button id="continue-shift" class="text-button" hidden>Back to my current shift</button>
   </dialog>
 

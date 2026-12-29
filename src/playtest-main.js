@@ -7,12 +7,13 @@ import { CHANNEL_EFFECTS, decisionBrief } from './playtest-decisions.js';
 import { loadInnerRing, loadBerlinCity } from './inner-ring-city.js';
 import { timingAdvice } from './playtest-advice.js';
 import { deskState, jobState } from './desk-state.js';
-import { bikeVisual } from './bike-display.js';
+import { bikeVisual, createBikeIconElement } from './bike-display.js';
 import { forecastBroadcast, previewKey, forecastLabel, adjustmentForecasts } from './broadcast-preview.js';
 import { deskFocus } from './desk-focus.js';
 import { RadioDesk } from './radio-desk.js';
 import { renderRiderCards } from './rider-cards.js';
 import { PostcardDesk, renderSetupStamps } from './postcard-desk.js';
+import { renderDailyShift } from './daily-shift.js';
 import { ShiftStorage, restoreSelection } from './shift-storage.js';
 import { firstShiftCoach } from './first-shift-coach.js';
 
@@ -29,7 +30,7 @@ let radioWasPaused=true;
 let wellbeingWasPaused=true, wellbeingRiderId=null;
 let game, renderer, city, lastTime = performance.now(), accumulator = 0, lastUI = 0, lastLog = null;
 let sound = false, faulted = false, helpWasPaused = true, soundWasPaused=true, pointer = null, receiptUntil=0;
-let saves, saveEnabled=false;
+let saves, daily, dailyMinute, saveEnabled=false;
 let broadcastDraft=null, inspectedRiderId=null, queueFilter='all', preparingFresh=false;
 const touches=new Map();let pinchDistance=0;
 const postcards=new PostcardDesk({onCue:()=>{if(sound&&!document.hidden)audio.cue('stamp');},onOpen:()=>audio.cancel(),onClose:()=>{accumulator=0;lastTime=performance.now();}});
@@ -639,6 +640,7 @@ function frame(now) {
   try {
     const delta = Math.min(.25, (now - lastTime) / 1000); lastTime = now;
     if (!document.hidden && !$('#postcard-dialog').open) {
+      if ($('#intro').open && game.fullCity && dailyMinute !== Math.floor(Date.now() / 60000)) updateDaily();
       accumulator += delta;
       while (accumulator >= FIXED_STEP) { game.update(FIXED_STEP); accumulator -= FIXED_STEP; }
       renderer.draw();
@@ -698,6 +700,19 @@ document.addEventListener('keydown', event => {
     event.stopPropagation();
   }
 });
+function updateDaily() {
+  if (!game.fullCity) return;
+  dailyMinute = Math.floor(Date.now() / 60000);
+  try {
+    daily = renderDailyShift($('#daily-shift'), city.regions, postcards.readCollection());
+  } catch (error) {
+    // Missing time zone data must leave custom shifts and saved games playable.
+    daily = null;
+    $('#daily-shift').hidden = true;
+    console.warn('Daily ride unavailable', error);
+  }
+}
+
 function updateSetupBrief() {
   const targets=preparingFresh?(game.fullCity?[6,26]:[5,24]):game.capacityDemand?[6,26]:game.logistics?[4,18]:[5,24];
   $('#shift-length').options[0].textContent=`3 minutes · ${targets[0]} deliveries`;
@@ -705,12 +720,19 @@ function updateSetupBrief() {
   const mode=$('#shift-length').value;$('#prepare-shift').dataset.start=mode;
   text('#prepare-shift',`Open the ${mode==='training'?'3':'9'}-minute desk ↗`);
   renderSetupStamps(mode,targets[mode==='training'?0:1]);
+  const split = game.fullCity && $('#start-region').value === 'citywide';
+  $('#locality-note').hidden = !split;
+  if (split) text('#locality-note', '9 minutes · one rider each in Mitte, Spandau and Köpenick.');
 }
 function openNewShift(canContinue) {
   preparingFresh = true;
   $('#shift-length').value = game.mode;
   if (game.fullCity) $('#start-region').value = game.startRegion;
   updateSetupBrief();
+  updateDaily();
+  $('.setup-note').textContent = canContinue && saves.record
+    ? 'Starting work on a new desk will replace your saved shift.'
+    : 'Clock stays paused until you press Start shift.';
   $('#continue-shift').hidden = !canContinue;
   $('#resume-saved').hidden = $('#resume-summary').hidden = $('#resume-note').hidden = true;
   $('#intro').showModal();
@@ -720,7 +742,20 @@ $('#new-shift').addEventListener('click', () => {
   openNewShift(true);
 });
 $('#continue-shift').addEventListener('click', () => $('#intro').close());
-$('#shift-length').addEventListener('change', updateSetupBrief);
+// Three separate bases only make sense in a full-length shift. Keep both
+// controls in sync before the player starts, including keyboard selection.
+$('#shift-length').addEventListener('change', event => {
+  if (game.fullCity && event.target.value === 'training' && $('#start-region').value === 'citywide') {
+    $('#start-region').value = 'mitte';
+    updateSetupBrief();
+    $('#locality-note').hidden = false;
+    text('#locality-note', 'Short shifts use one base. Choose a locality or keep Mitte.');
+  } else updateSetupBrief();
+});
+$('#start-region').addEventListener('change', event => {
+  if (event.target.value === 'citywide') $('#shift-length').value = 'standard';
+  updateSetupBrief();
+});
 function prepareShift() {
   const preserve=game.tick===0&&!preparingFresh;
   // The unopened desk is already prepared. Reuse it when setup is unchanged;
@@ -749,6 +784,16 @@ function requestStart(start) {
   } else start();
 }
 $('#prepare-shift').addEventListener('click', () => requestStart(prepareShift));
+$('#daily-shift').addEventListener('click', () => {
+  if (!daily) return;
+  const ride = daily;
+  requestStart(() => {
+    saveEnabled = true;
+    begin(ride.mode, ride.seed, ride.district, null, ride.ruleset);
+    saveShift();
+    if (sound) { audio.ensure(); audio.cue('start'); }
+  });
+});
 $('#help').addEventListener('click', () => { helpWasPaused = game.paused; act({ type: 'pause', paused: true }); $('#help-dialog').showModal(); });
 function closeHelp() { $('#help-dialog').close(); act({ type: 'pause', paused: helpWasPaused }); }
 $('#close-help').addEventListener('click', closeHelp);
@@ -920,6 +965,9 @@ window.addEventListener('keydown', event => {
 });
 function pauseForInterruption() {
   if (!game || !saveEnabled) return;
+  // Closing a help panel after returning from another window must not
+  // silently restart the clock, even if the panel paused it first.
+  helpWasPaused = soundWasPaused = radioWasPaused = wellbeingWasPaused = true;
   if (!game.paused) act({type:'pause', paused:true});
   else saveShift();
   audio.suspend();
@@ -928,6 +976,7 @@ document.addEventListener('visibilitychange', () => {
   if (!game) return;
   accumulator = 0; lastTime = performance.now();
   if (document.hidden) pauseForInterruption();
+  else if ($('#intro').open) updateDaily();
   else if (saveEnabled) { game.flash('The desk paused while you were away. Resume when ready.', 8); render(); }
 });
 window.addEventListener('pagehide', pauseForInterruption);
@@ -958,7 +1007,9 @@ try {
   const requestedRuleset=params.get('ruleset');
   const ruleset=(inner?['berlin-dispatch-v2',GEOGRAPHIC_RULESET]:FULL_CITY_RULESETS).includes(requestedRuleset)?requestedRuleset:undefined;
   begin(Object.hasOwn(SHIFT_MODES, params.get('mode')) ? params.get('mode') : 'training', params.get('seed') || createSeed(),undefined,null,ruleset);
+  $('.setup-bike').replaceChildren(createBikeIconElement('cargo'));
   checkSavedShift();
+  updateDaily();
   $('#map-loading').hidden=true;$('#intro').showModal();performance.mark('send-it:desk-ready');requestAnimationFrame(frame);
 } catch(error) {
   console.error('Berlin map startup failed',error);

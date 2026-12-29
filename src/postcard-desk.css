@@ -24,3 +24,57 @@
   font: 600 12px/1.45 system-ui;
   pointer-events: none;
 }
+
+/* The daily ride reuses the ordinary desk, postcard and challenge link. */
+.welcome { width: min(458px, calc(100vw - 24px)); max-width: 458px; }
+.setup-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.setup-heading .eyebrow { color: #356657; font-size: 11px; }
+.setup-heading h2 { margin: 0; font-size: clamp(24px, 5vw, 32px); }
+.setup-bike {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 58px;
+  height: 58px;
+  color: #a4412d;
+  border: 1.5px dashed;
+  border-radius: 50%;
+  transform: rotate(-11deg);
+}
+.setup-bike svg { width: 42px; height: auto; }
+.setup-intro { line-height: 1.4; margin: 9px 0 18px; color: #485e56; }
+.welcome .setup-note { color: #485e56; margin: 8px 0 13px; }
+#locality-note { color: #3b564a; margin: -7px 0 8px; }
+#daily-shift {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) 22px;
+  gap: 12px;
+  align-items: center;
+  padding: 11px;
+  margin-top: 12px;
+  text-align: left;
+  border: 1px solid #b5c6b3;
+  background: #eaf1e6;
+  color: #244e42;
+}
+#daily-shift:hover { background: #dcebd8; border-color: #628375; }
+#daily-shift svg { width: 58px; height: 48px; padding: 2px; fill: #8eb6a1; stroke: #2f6355; }
+#daily-shift strong { display: block; font: 600 19px/1.2 Georgia,serif; margin: 3px 0; overflow-wrap: anywhere; }
+#daily-shift small { font: 700 10px/1.2 ui-monospace,monospace; text-transform: uppercase; letter-spacing: .05em; }
+.daily-best { display: block; font: 500 11px/1.35 system-ui; }
+.daily-arrow { font-size: 21px; }
+@media (max-width: 480px), (max-height: 690px) {
+  .welcome { padding: 16px; }
+  .setup-heading .eyebrow { margin-bottom: 4px; font-size: 10px; }
+  .setup-bike { width: 44px; height: 44px; }
+  .setup-bike svg { width: 31px; }
+  .setup-intro { margin: 8px 0 13px; font-size: 12px; }
+  .welcome .start-region-field { gap: 4px; margin-bottom: 10px; }
+  .welcome .setup-stamps { margin-top: 12px; }
+  .welcome .setup-stamp { padding: 6px 2px; }
+  .welcome .setup-note { margin: 5px 0 10px; }
+  #daily-shift { grid-template-columns: 40px minmax(0, 1fr) 18px; gap: 8px; padding: 8px; }
+  #daily-shift svg { width: 40px; }
+  #daily-shift small { letter-spacing: 0; }
+}

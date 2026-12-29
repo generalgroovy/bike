@@ -80,3 +80,28 @@ test('inspecting endurance leaves autonomous choices and saved runs replayable',
   assert.deepEqual(replay.couriers, game.couriers);
   assert.equal(replay.rng.state, game.rng.state);
 });
+
+test('changing a live offer estimates a fresh response while leaving ongoing deliberations intact', async () => {
+  const { adjustmentForecasts } = await import('../src/broadcast-preview.js');
+  const g = new BerlinPlaytest({ city, seed:'DOOR1' });
+  const job = g.deliveries[0];
+  g.dispatch({type:'radio',jobId:job.id,channel:'open'});
+  g.dispatch({type:'pause',paused:false});
+  for (let i=0;i<15;i++) g.update(FIXED_STEP);
+  g.dispatch({type:'pause',paused:true});
+  assert.ok(g.couriers.every(c=>c.deliberation?.deliveryId === job.id));
+  const before = g.exportRun();
+  const options = adjustmentForecasts(g,job,'open',g.extensionOffer(job));
+  const {open, local} = g.broadcastForecasts(job);
+  assert.equal(open.rider.name,'Kira');
+  for (const [forecast, type, channel] of [[local,'radio','local'],[options.bonus,'bonus','open'],[options.extension,'client-call','open']]) {
+    const actual = replayRun(before, {city});
+    assert.ok(actual.dispatch({type,jobId:job.id,channel}));
+    const changed = actual.broadcastForecast(actual.deliveryById(job.id),channel);
+    assert.equal(forecast.rider.id, changed.rider.id);
+    assert.equal(forecast.rider.name, 'Brian');
+    assert.deepEqual(forecast.rows.map(r=>r.reactionIn),changed.rows.map(r=>r.reactionIn));
+  }
+  assert.ok(g.couriers.every(c=>c.deliberation?.deliveryId === job.id));
+  assert.deepEqual(g.exportRun(),before);
+});

@@ -284,6 +284,7 @@ export function installPlaytestLogistics(Type) {
   // Never reuse a snapshot for confirmation: time may have advanced.
   p.broadcastForecasts = function(d, channels = ['open', 'local', 'priority']) {
     const otherCalls = this.calledDeliveries().filter(item => item.id !== d.id);
+    const live = this.deliveryById(d.id);
     const space = this.radioSlots - this.radioUsed() + this.radioCost(d);
     const options = this.couriers.map(rider => {
       const plan = planOffer(this, rider, d);
@@ -296,6 +297,10 @@ export function installPlaytestLogistics(Type) {
 
     return Object.fromEntries(channels.map(channel => {
       const probe = { ...d, called: true, channel };
+      // A change to a live offer invalidates only thoughts about this job.
+      // Mirror invalidateDeliberations without editing any rider or timer.
+      const revised = live?.called && (live.channel !== channel || live.sweetened !== probe.sweetened ||
+        live.extended !== probe.extended || live.preferredRiderId !== probe.preferredRiderId);
       const rows = options.map(({ rider, plan, committed, other }) => {
         const score = scoreOffer(this, rider, probe, plan);
         const competing = committed ?? (other?.score > score ? other.delivery : null);
@@ -305,9 +310,11 @@ export function installPlaytestLogistics(Type) {
           : channel === 'local' ? 'nearby work signal' : channel === 'priority' ? 'priority signal' : null;
         const reason = !plan.stops ? plan.reason : competing ? `Considering ${competing.id.toUpperCase()} first`
           : plan.reason + (preference ? ' · ' + preference : '');
-        const reactionIn = rider.deliberation?.deliveryId === d.id
+        const considering = rider.deliberation?.deliveryId === d.id;
+        const decisionAt = considering && revised ? this.elapsed + .1 : rider.decisionAt;
+        const reactionIn = considering && !revised
           ? Math.max(0, rider.deliberation.readyAt - this.elapsed)
-          : Math.max(0, Math.min(rider.decisionAt - this.elapsed, .16))
+          : Math.max(0, Math.min(decisionAt - this.elapsed, .16))
             + Math.max(.25, rider.experience.think / this.modifiers.teamSkill * .67 / (.8 + Math.max(0, score) * .24));
         return { rider, score, eligible: Number.isFinite(score), competingJob: competing?.id ?? null,
           reactionIn, reason, appealReasons: appealReasons(this, rider, probe, plan),

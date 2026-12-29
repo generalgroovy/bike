@@ -4,10 +4,12 @@ The Windows 64-bit desktop app packages the existing Berlin acceptance game with
 
 ## Play
 
-- **Folder portable · recommended:** right-click `Send-It-0.23.0-Windows-Portable-Folder.zip`, choose **Extract All**, then open **Send It.exe** inside the extracted folder. Keep the whole folder together. Extraction happens once; later launches open the bundled runtime directly. Do not run the executable from inside the ZIP preview.
-- **Installed:** run `Send-It-0.23.0-Windows-Setup.exe`, choose a location, then open **Send It** from Start or its desktop shortcut. Installation also keeps the runtime ready for later launches. The installer is per-user and does not require elevation.
-- **Single-file portable · optional:** double-click `Send-It-0.23.0-Windows-Portable.exe`. This convenience format expands the entire runtime to a temporary directory **on every launch**, before the game can display a window. Use the ZIP or installer if this wait is noticeable.
-- Choose a locality and shift length, then Prepare shift. Select a job, click a broadcast once to preview and again to confirm, then start the clock at the top. Couriers make their own decisions. See [the unified desk guide](UNIFIED_DESK.md).
+Open a successful [Test workflow run for the Berlin branch](https://github.com/generalgroovy/bike/actions/workflows/ci.yml?query=branch%3Afeature%2Fberlin-playtest) and download the **send-it-windows-app** artifact while available (14 days). Sign in to GitHub and extract the artifact first. These unsigned test builds are separate from GitHub Releases. You can also build from source.
+
+- **Folder portable · recommended:** right-click `Send-It-0.24.0-Windows-Portable-Folder.zip`, choose **Extract All**, then open **Send It.exe** inside the extracted folder. Keep the whole folder together. Extraction happens once; later launches open the bundled runtime directly. Do not run the executable from inside the ZIP preview.
+- **Installed:** run `Send-It-0.24.0-Windows-Setup.exe`, choose a location, then open **Send It** from Start or its desktop shortcut. Installation also keeps the runtime ready for later launches. The installer is per-user and does not require elevation.
+- **Single-file portable · optional:** double-click `Send-It-0.24.0-Windows-Portable.exe`. This convenience format expands the entire runtime to a temporary directory **on every launch**, before the game can display a window. Use the ZIP or installer if this wait is noticeable.
+- Choose a locality and shift length and open the desk, or select the three-minute Daily ride. Select a job, click a broadcast once to preview and again to confirm, then start the clock at the top. Couriers make their own decisions. See [the unified desk guide](UNIFIED_DESK.md).
 - Enable sound to hear **Spokes & Postcards**, or use **Menu → Sound & music** for rider/rhythm previews and mix controls. Everything is playable while muted.
 - The app includes full Berlin, the original Inner Ring, all 926 building-detail tiles, bike icons and the synthesized score. Close-up detail still uses a bounded cache, reading files from the app package.
 
@@ -15,7 +17,7 @@ The Windows 64-bit desktop app packages the existing Berlin acceptance game with
 
 Shifts are stored under `%APPDATA%\Send It Berlin`. All three downloads use that persistent profile; switching from the single-file EXE to the extracted folder or installed app preserves the existing saves. Neither the ZIP's folder nor the portable executable's temporary extraction directory holds your saves. This profile is separate from the browser version's saved data.
 
-The app pauses and saves on close, minimize, loss of focus or system suspend. Relaunch and choose **Resume saved shift** to return paused. **Desk → Pause and save** also supports Ctrl+S. **Desk → Saved data folder** opens the profile location; **View → Toggle Full Screen** uses the native fullscreen shortcut. The review's download button exports a JSON shift record to a normal file using the Windows save dialog.
+The app pauses and saves on close, minimize, loss of focus or system suspend. A confirmed offer, invitation, bonus or negotiated deadline can be restored even before the first tick. Relaunch and choose **Resume saved shift** to return paused. **Desk → Pause and save** also supports Ctrl+S. **Desk → Saved data folder** opens the profile location; **View → Toggle Full Screen** uses the native fullscreen shortcut. The review's download button exports a JSON shift record to a normal file using the Windows save dialog.
 
 **Help → Map sources · offline** opens the bundled provenance page in another app window. External source links open the system browser only when clicked and need internet. Map data and gameplay do not need those sites to be reachable.
 
@@ -59,7 +61,7 @@ For a bounded measurement of an exact artifact:
 
 ```powershell
 node desktop/startup-benchmark.mjs --exe "dist/win-unpacked/Send It.exe" --report reports/startup-direct.json
-node desktop/startup-benchmark.mjs --exe "dist/Send-It-0.23.0-Windows-Portable.exe" --report reports/startup-portable.json --timeout-ms 180000
+node desktop/startup-benchmark.mjs --exe "dist/Send-It-0.24.0-Windows-Portable.exe" --report reports/startup-portable.json --timeout-ms 180000
 ```
 
 This opt-in developer tool uses a separate temporary profile, blocks external DNS, records native process timing and renderer preparation marks, then requests a normal window close and verifies native process exit. Its debugging port is used only by this test, never by a normal launch. It does not read or change player saves. A startup or close timeout leaves its own launcher/profile intact for diagnosis without keeping the measurement script running indefinitely; reports cannot overwrite earlier results. Native process identity is tied to this test's endpoint, launcher ancestry and unique profile. Optional `--copy-unpacked reports/startup-copy` preserves the self-extractor's exact app directory for a direct comparison; the destination must not exist. Wait for one launch to finish before starting another, especially on a memory-constrained host.

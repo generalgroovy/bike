@@ -17,3 +17,26 @@ export function previewKey(job, channel, forecast) {
     job.reward, job.bonusPaid, job.deadlineAt, forecast.rider?.id ?? null,
     forecast.rider?.stops?.map(stop => [stop.jobId, stop.kind]) ?? []]);
 }
+
+// A compact readout must distinguish a blocked channel from a poor offer.
+// Use the predicted rider's own buffer, not the fastest feasible rider's.
+export function forecastLabel(forecast, time) {
+  if (!forecast.available) return 'No space';
+  const lead = forecast.rows.find(row => row.rider.id === forecast.rider?.id);
+  if (lead) return lead.rider.name + ' +' + time(lead.margin);
+  if (!forecast.rows.some(row => row.eligible)) return 'No fit';
+  return forecast.rows.some(row => row.eligible && row.competingJob) ? 'Other calls' : 'Unlikely';
+}
+
+// Show the price and the likely effect BEFORE the irreversible action.
+// The proposal has its own fee and deadline, which can change both route
+// feasibility and rider interest. No dispatch or RNG sampling occurs here.
+export function adjustmentForecasts(game, job, channel, extension) {
+  const predict = changes => game.broadcastForecast({ ...job, ...changes }, channel);
+  return {
+    bonus: !job.sweetened && game.cash >= 5
+      ? predict({ bonusAppeal: job.bonusAppeal + .5, sweetened: true }) : null,
+    extension: extension.available
+      ? predict({ deadlineAt: job.deadlineAt + extension.seconds, reward: extension.newReward, extended: true }) : null
+  };
+}

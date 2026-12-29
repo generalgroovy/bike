@@ -42,3 +42,15 @@ dialog{border:1px solid #d1d9ce;border-radius:6px;padding:28px;background:#fcfbf
 @media(max-width:520px){#work-list{grid-template-columns:1fr}.work-panel,.details-panel{padding:14px}.job-timing{padding:5px 7px}.map-controls button{min-width:44px}.region-picker select{max-width:140px}.review-stats div{padding:11px}.review-stats strong{font-size:23px}dialog{padding:22px}.radio-heading{gap:4px}.radio-heading>span{font-size:8px;padding-inline:5px}.radio-exchange{width:calc(100% - 64px)}.radio-bubble{padding:7px 9px}.radio-bubble[data-speaker=dispatcher]{margin-right:14px}.sound-portraits button{min-height:48px}}
 @media(max-width:360px){.desk-toolbar{padding-inline:9px}.shift-target{gap:5px}.shift-bar{gap:4px}.time-controls{gap:3px}.time-controls button{padding-inline:6px}#pause{min-width:77px}.state-badge{padding-inline:5px;font-size:8px}#clock{font-size:12px;min-width:32px}.region-picker select{max-width:130px}.map-controls{gap:2px}.map-controls button{padding-inline:5px;min-width:44px}.wellbeing-ranges{grid-template-columns:1fr;gap:10px}.mobile-desk-nav{padding-inline:7px}.mobile-desk-nav a{font-size:11px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}dialog::backdrop{backdrop-filter:none}}
+
+/* The compact radio readout compares like-for-like offers before a commitment. */
+.radio-choices small { color: #485e56; font-size: 10px; }
+.radio-choices button { min-width: 0; gap: 2px; }
+.signal-fit { color: #774a30; font: 600 10px/1.35 system-ui; font-variant-numeric: tabular-nums; }
+.signal-fit[data-likely=true] { color: #225848; }
+#radio-effect, .radio-hint, #forecast-detail, #forecast-confirm { font-size: 11px; }
+#adjustment-estimates { padding: 9px 10px; margin: 0 0 10px; background: #e9f1eb; border-radius: 4px; font-size: 11px; }
+#adjustment-estimates dl { display: grid; gap: 4px; margin: 6px 0 0; }
+#adjustment-estimates dl > div { display: flex; justify-content: space-between; gap: 6px; }
+#adjustment-estimates dd { margin: 0; color: #26574a; font-weight: 650; font-variant-numeric: tabular-nums; }
+.outlook-row strong { color: var(--ink); }

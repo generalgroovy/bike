@@ -8,7 +8,7 @@ import { loadInnerRing, loadBerlinCity } from './inner-ring-city.js';
 import { timingAdvice } from './playtest-advice.js';
 import { deskState, jobState } from './desk-state.js';
 import { bikeVisual } from './bike-display.js';
-import { forecastBroadcast, previewKey } from './broadcast-preview.js';
+import { forecastBroadcast, previewKey, forecastLabel, adjustmentForecasts } from './broadcast-preview.js';
 import { deskFocus } from './desk-focus.js';
 import { RadioDesk } from './radio-desk.js';
 import { renderRiderCards } from './rider-cards.js';
@@ -169,7 +169,8 @@ function renderQueue() {
     card.dataset.selected = String(game.selectedDeliveryId === d.id);
     card.dataset.urgent = String(d.deadlineAt - game.elapsed < 25);
     card.dataset.status = d.status; card.dataset.channel = d.channel ?? 'off';
-    setWithin(card, '.job-family', `${d.id.toUpperCase()} · ${CARGO_FAMILIES[d.type].name}${game.logistics?` · ${d.weightKg} kg`:''}`);
+    const cargoLabel = CARGO_FAMILIES[d.type].name + (game.logistics ? ' · ' + d.weightKg + ' kg' : '');
+    setWithin(card, '.job-family', d.id.toUpperCase() + ' · ' + cargoLabel);
     setWithin(card, '.job-fee', `€${d.reward}`);
     setWithin(card, '.job-pickup', d.pickupAddress); setWithin(card, '.job-drop', d.dropoffAddress);
     card.querySelector('.job-pickup').title=d.pickupAddress;card.querySelector('.job-drop').title=d.dropoffAddress;
@@ -182,9 +183,10 @@ function renderQueue() {
     timing.dataset.state = claimed ? 'riding' : advice.state;
     setWithin(timing, 'strong', claimed ? 'Finish estimate' : advice.label);
     setWithin(timing, 'span', Number.isFinite(finish) ? `~${time(finish)} to finish` : 'Check the team');
-    setWithin(card, '.job-status', claimed ? `${rider?.name ?? 'Courier'} · ${state.label}` : d.called ? `On air · ${d.channel.toUpperCase()}` : 'Ready to offer');
+    const status = claimed ? `${rider?.name ?? 'Courier'} · ${state.label}` : d.called ? `On air · ${d.channel.toUpperCase()}` : 'Ready to offer';
+    setWithin(card, '.job-status', status);
     card.querySelector('.job-select').setAttribute('aria-pressed', String(game.selectedDeliveryId === d.id));
-    card.querySelector('.job-select').setAttribute('aria-label', `Inspect ${d.id.toUpperCase()}: ${d.pickupAddress} to ${d.dropoffAddress}, €${d.reward}, ${time(d.deadlineAt-game.elapsed)} left. ${timing.textContent}`);
+    card.querySelector('.job-select').setAttribute('aria-label', `Inspect ${d.id.toUpperCase()}: ${cargoLabel}, ${d.pickupAddress} to ${d.dropoffAddress}, €${d.reward}, ${time(d.deadlineAt-game.elapsed)} left. ${status}. ${timing.querySelector('strong').textContent}. ${timing.querySelector('span').textContent}`);
   }
   const counts={all:jobs.length,waiting:jobs.filter(d=>d.status==='waiting').length,claimed:jobs.filter(d=>d.status==='claimed').length};
   for(const button of document.querySelectorAll('[data-queue-filter]')){
@@ -246,7 +248,7 @@ function renderRiderWellbeing(){
   text('#wellbeing-timing',wellbeing.offDuty?'Finished for today. Available again in a new shift.':`Waiting without a tour: ${time(wellbeing.idleSeconds)}. ${wellbeing.lastTourAgo===null?'No tour finished yet.':`Last tour ended ${time(wellbeing.lastTourAgo)} ago.`} Patience before satisfaction falls: ${time(wellbeing.graceSeconds)}. ${wellbeing.untilDecay>0?`${time(wellbeing.untilDecay)} patience remains.`:'Patience used up.'}${Number.isFinite(wellbeing.leaveIn)?` Leaves after ${time(wellbeing.leaveIn)} more waiting.`:''}`);
 }
 
-function select(id) {
+function select(id, fromQueueKeys = false) {
   if (game.selectedDeliveryId !== id) {
     broadcastDraft=null;inspectedRiderId=null;
     $('#offer-options').open = false;
@@ -261,7 +263,7 @@ function select(id) {
   render();
   const d = game.deliveryById(id);
   if (d) { focusContract(d); renderer.draw(true); }
-  if (innerWidth<=850) {
+  if (innerWidth<=850 && !fromQueueKeys) {
     scrollDeskTarget($('#contract-title'));
     $('#contract-title').focus({preventScroll:true});
   }
@@ -270,7 +272,9 @@ function select(id) {
 function renderSelection() {
   const d = game.deliveryById(game.selectedDeliveryId);
   if(d?.status!=='waiting'||broadcastDraft?.jobId!==d?.id)broadcastDraft=null;
-  const forecast=broadcastDraft?forecastBroadcast(game,d,broadcastDraft.channel):null;
+  const signals = d?.status === 'waiting' && game.logistics ? game.broadcastForecasts(d) : null;
+  const forecast = broadcastDraft
+    ? signals?.[broadcastDraft.channel] ?? forecastBroadcast(game, d, broadcastDraft.channel) : null;
   renderFirstCall(d,forecast);
   $('#selection-empty').hidden = Boolean(d); $('#contract-detail').hidden = !d;
   $('#find-route').hidden=!d;
@@ -334,8 +338,13 @@ function renderSelection() {
     text('#accepted-next-stop',next?`Next: ${next.kind==='pickup'?'pickup':'delivery'} ${next.jobId.toUpperCase()} · ~${time(next.doneIn)}`:'Tour complete');
   }
   $('#selected-state').dataset.state = advice?.state ?? state.id;
-  text('#offer-instruction', d.called ? 'Change broadcast' : 'Broadcast');
+  text('#offer-instruction', d.called ? 'Change broadcast' : signals ? 'Likely rider · buffer' : 'Broadcast');
   text('#radio-effect', broadcastDraft?'':d.called?CHANNEL_EFFECTS[d.channel]:'Choose a channel to preview the offer before sending.');
+  if (signals && !broadcastDraft && !d.called) {
+    const same = signals.open.rider && signals.local.rider === signals.open.rider && signals.priority.rider === signals.open.rider;
+    text('#radio-effect', same ? 'Same likely rider on all three. Priority costs an extra slot.' :
+      'Estimates show time to spare. Select a channel to preview.');
+  }
   $('#radio-effect').hidden=Boolean(broadcastDraft);
   const previewChanged=renderBroadcastPreview(d,forecast);
   for (const button of document.querySelectorAll('[data-radio]')) {
@@ -349,11 +358,16 @@ function renderSelection() {
     const action=previewing ? (previewChanged?'Review':'Send call') : 'Preview';
     const slots=cost===1?'1 slot':'2 slots';
     button.dataset.preview=String(previewing);
+    const estimate = button.querySelector('.signal-fit');
+    estimate.hidden = !signals;
+    const hint = signals ? forecastLabel(signals[channel], time) : '';
+    setWithin(button, '.signal-fit', hint);
+    estimate.dataset.likely = String(Boolean(signals?.[channel].rider));
     setWithin(button,'strong',previewing?action+(previewChanged?'':' ↗'):label);
     setWithin(button,'small',`${live?'On air · ':''}${previewing?label+' · ':''}${slots}`);
     button.setAttribute('aria-describedby',previewing?'forecast-state forecast-rider forecast-detail forecast-confirm':'radio-effect');
     const name = {open:'Broadcast OPEN to all riders',local:'Broadcast LOCAL to nearby riders',priority:'Broadcast PRIORITY for more attention'}[channel];
-    button.setAttribute('aria-label', `${action}: ${name} · ${slots}${live?' · on air':''}`);
+    button.setAttribute('aria-label', `${action}: ${name} · ${slots}${live?' · on air':''}${hint ? '. Estimate ' + hint.replace(' +', ', time to spare ') : ''}`);
   }
   $('#withdraw').hidden = !d.called || d.status !== 'waiting';
   $('#bonus').disabled = game.gameOver || d.status !== 'waiting' || d.sweetened || game.cash < 5;
@@ -367,8 +381,21 @@ function renderSelection() {
   $('#client-call').disabled=!extension.available;
   text('#client-call',d.extended?'Client extension agreed':extension.available?`Ask for +${Math.round(extension.seconds)}s · fee −€${extension.fee}`:'Call client for more time');
   text('#client-call-detail',d.extended?`+${Math.round(d.deadlineAdded??0)}s agreed; fee reduced by €${d.feeConcession??0}.`:extension.available?`One time. Fee €${d.reward} → €${extension.newReward}. More time, less pay; no rider is assigned.`:extension.reason);
+  const channel = broadcastDraft?.channel ?? d.channel ?? 'open';
+  const options = $('#adjustment-estimates');
+  options.hidden = !signals || !$('#offer-options').open || !signals[channel].available;
+  if (!options.hidden) {
+    const changes = adjustmentForecasts(game, d, channel, extension);
+    options.hidden = !changes.bonus && !changes.extension;
+    text('#adjustment-channel', {open:'All riders',local:'Nearby',priority:'Priority'}[channel] + ' · estimated buffer');
+    for (const [key, value] of Object.entries({ current: signals[channel], ...changes })) {
+      const row = options.querySelector('[data-change=' + key + ']');
+      row.hidden = !value;
+      if (value) setWithin(row, 'dd', forecastLabel(value, time));
+    }
+  }
   $('#decision-details').hidden=d.status!=='waiting';
-  if($('#decision-details').open&&d.status==='waiting')renderDecisions(d);
+  if($('#decision-details').open&&d.status==='waiting')renderDecisions(d, signals?.[channel]);
 }
 
 function renderFirstCall(job,forecast) {
@@ -465,15 +492,18 @@ function previewOrBroadcast(channel) {
   }else panel.scrollIntoView({block:'nearest',behavior:'instant'});
 }
 
-function renderDecisions(d) {
+function renderDecisions(d, signal) {
   if(game.logistics){
-    const forecast=game.broadcastForecast(d,broadcastDraft?.channel??d.channel??'open');
+    const forecast=signal ?? game.broadcastForecast(d,broadcastDraft?.channel??d.channel??'open');
     const outlook=$('#rider-outlook');
     if(!outlook.children.length)for(const c of game.couriers){
       const row=document.createElement('div');row.className='outlook-row';row.innerHTML='<strong></strong><span></span><small></small><button class="inspect-rider" type="button"></button>';row.style.setProperty('--courier',c.color);
       row.querySelector('button').addEventListener('click',event=>{const id=event.currentTarget.dataset.rider;inspectedRiderId=inspectedRiderId===id?null:id;const selected=game.deliveryById(game.selectedDeliveryId);if(selected)renderDecisions(selected);if(inspectedRiderId)$('#rider-comparison').scrollIntoView({block:'nearest',behavior:'instant'});});outlook.append(row);
     }
-    forecast.rows.forEach((row,i)=>{
+    // Match the persistent rider strip. A forecast may re-rank every frame,
+    // but an Inspect button under a finger or keyboard focus keeps its rider.
+    game.couriers.forEach((rider,i)=>{
+      const row = forecast.rows.find(item => item.rider.id === rider.id);
       const el=outlook.children[i];el.style.setProperty('--courier',row.rider.color);el.dataset.state=row.eligible?'possible':'pass';setWithin(el,'strong',row.rider.name);setWithin(el,'span',row.reason);setWithin(el,'small',Number.isFinite(row.finishIn)?`~${time(row.finishIn)} to finish · ${row.margin>=0?`${time(row.margin)} buffer`:`${time(-row.margin)} late`}`:'Cannot fit this offer now');
       const button=el.querySelector('.inspect-rider');button.dataset.rider=row.rider.id;button.textContent=inspectedRiderId===row.rider.id?'Close route':'Inspect route';button.setAttribute('aria-pressed',String(inspectedRiderId===row.rider.id));button.setAttribute('aria-label',`${inspectedRiderId===row.rider.id?'Close':'Inspect'} ${row.rider.name}'s estimated route`);button.setAttribute('aria-controls','rider-comparison');
     });
@@ -495,6 +525,7 @@ function renderDecisions(d) {
   const effects=$('#channel-effects');if(!effects.children.length)for(const channel of brief.channels){const p=document.createElement('p');p.innerHTML='<strong></strong><span></span>';effects.append(p);}
   brief.channels.forEach((channel,i)=>{const el=effects.children[i];setWithin(el,'strong',`${channel.id.toUpperCase()} · ${channel.eligible} ready ${channel.eligible===1?'rider':'riders'} can consider`);setWithin(el,'span',channel.detail);});
 }
+$('#offer-options').addEventListener('toggle', () => { if (game) renderSelection(); });
 $('#decision-details').addEventListener('toggle',()=>{if($('#decision-details').open){const d=game?.deliveryById(game.selectedDeliveryId);if(d?.status==='waiting')renderDecisions(d);}});
 $('#desk-focus').addEventListener('click',()=>{const {job:id,rider:riderId}=$('#desk-focus').dataset;if(id&&game.deliveryById(id))select(id);else if(riderId){const rider=game.courierById(riderId);if(rider)openRiderWellbeing(rider);}});
 
@@ -661,6 +692,7 @@ document.addEventListener('pointerdown', event => {
 });
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && deskMenu.open) {
+    event.preventDefault();
     deskMenu.open = false;
     deskMenu.querySelector('summary').focus();
     event.stopPropagation();
@@ -776,7 +808,9 @@ let navFrame=0;
 function scrollDeskTarget(target,behavior='instant'){
   // Scroll the document explicitly: scrollIntoView can lose the offset when
   // the canvas lives inside its clipped map surface.
-  const top=target.getBoundingClientRect().top+window.scrollY-$('.desk-toolbar').getBoundingClientRect().height-16;
+  const coach = $('#first-call-coach');
+  if (target.id === 'contract-title' && !coach.hidden) target = coach;
+  const top=target.getBoundingClientRect().top+window.scrollY-$('.desk-toolbar').getBoundingClientRect().height-8;
   window.scrollTo({top:Math.max(0,top),behavior});
 }
 function syncPanelNavigation(){
@@ -844,7 +878,39 @@ canvas.addEventListener('pointercancel', () => { pointer = null;touches.clear();
 canvas.addEventListener('lostpointercapture', event => {if(pointer?.id===event.pointerId)pointer=null;touches.delete(event.pointerId);if(touches.size<2)pinchDistance=0;});
 window.addEventListener('keydown', event => {
   if (!game) return;
-  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.('input,textarea,select,[contenteditable=true]') || dialogs.some(id => $(id).open)) return;
+  const radio = event.target.closest?.('[data-radio]');
+  // Holding Enter generates repeated native clicks. Sending must always
+  // require a new key press, even when the preview updates under focus.
+  if (radio && event.repeat && event.key === 'Enter') event.preventDefault();
+  if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.('input,textarea,select,[contenteditable=true]') || dialogs.some(id => $(id).open)) return;
+  const queued = event.target.closest?.('.job-select');
+  if (queued && ['ArrowDown','ArrowUp','Home','End'].includes(event.key)) {
+    event.preventDefault();
+    const jobs = [...document.querySelectorAll('.job-card:not([hidden]) .job-select')];
+    const index = jobs.indexOf(queued) + (event.key === 'ArrowUp' ? -1 : 1);
+    const target = event.key === 'Home' ? jobs[0] : event.key === 'End' ? jobs.at(-1) : jobs[index];
+    if (target) {
+      select(target.closest('.job-card').dataset.job, true);
+      target.focus();
+    }
+    return;
+  }
+  if (radio && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    event.preventDefault();
+    const buttons = [...document.querySelectorAll('[data-radio]:enabled')];
+    const next = buttons[buttons.indexOf(radio) + (event.key === 'ArrowLeft' ? -1 : 1)];
+    if (next) {
+      next.focus();
+      if (broadcastDraft?.channel !== next.dataset.radio) previewOrBroadcast(next.dataset.radio);
+    }
+    return;
+  }
+  if (event.key === 'Escape' && broadcastDraft) {
+    const button = document.querySelector('[data-radio=' + broadcastDraft.channel + ']');
+    $('#cancel-preview').click();
+    button.focus();
+    return;
+  }
   if (event.key === ' ' && event.target.closest?.('button,a,summary')) return;
   if (event.key === ' ') { event.preventDefault(); act({ type: 'pause', paused: !game.paused }); }
   if (event.key === '+' || event.key === '=') zoom(1.2);

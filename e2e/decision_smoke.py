@@ -66,6 +66,53 @@ class DecisionAcceptance(unittest.TestCase):
         return self.game(f'''(()=>{{const d=g.deliveryById('{job_id}'), f=g.broadcastForecast(d,'{channel}');
             return g.offerConsequences(f.rider,{{...d,called:true,channel:'{channel}'}});}})()''')
 
+    def test_live_signal_estimates_and_proposals_are_free_until_a_distinct_confirmation(self):
+        self.start()
+        before = self.snapshot()
+        for channel in ['open','local','priority']:
+            estimate = self.game(f"""(()=>{{const f=g.broadcastForecast(g.deliveries[0],'{channel}');
+                return [f.rider.name, f.rows.find(r=>r.rider===f.rider).margin];}})()""")
+            expect(self.page.locator(f'[data-radio={channel}] .signal-fit')).to_have_text(
+                estimate[0] + ' +' + self.clock(estimate[1]))
+        self.page.locator('#offer-options summary').click()
+        expect(self.page.locator('#adjustment-estimates dd:visible')).to_have_count(3)
+        self.page.locator('#offer-options summary').click()
+        queue = self.page.locator('.job-select')
+        queue.first.focus()
+        self.page.keyboard.press('ArrowDown')
+        expect(queue.nth(1)).to_be_focused()
+        expect(self.page.locator('#contract-title')).to_have_text('Job D1')
+        self.page.keyboard.press('Home')
+        expect(queue.first).to_be_focused()
+        expect(self.page.locator('#contract-title')).to_have_text('Job D0')
+        self.page.locator('[data-radio=open]').focus()
+        self.page.keyboard.down('Enter')
+        self.page.keyboard.down('Enter')
+        self.page.keyboard.up('Enter')
+        expect(self.page.locator('#forecast-state')).to_have_text('PREVIEW · NOT SENT')
+        self.page.keyboard.press('ArrowRight')
+        expect(self.page.locator('[data-radio=local]')).to_be_focused()
+        self.page.keyboard.press('Escape')
+        expect(self.page.locator('#broadcast-preview')).to_be_hidden()
+        expect(self.page.locator('#contract-title')).to_have_text('Job D0')
+        self.assertEqual(self.snapshot(), before)
+        self.page.keyboard.press('Enter')
+        self.assertEqual(self.snapshot(), before)
+        self.page.keyboard.press('Enter')
+        self.assertEqual(self.game('g.actions'), [{'type':'radio','jobId':'d0','channel':'local','tick':0}])
+
+    def test_rider_inspection_keeps_its_identity_when_estimates_change(self):
+        self.start()
+        self.page.locator('#decision-details > summary').click()
+        self.page.locator('.inspect-rider[data-rider=c2]').focus()
+        self.game('(g.couriers[2].fatigue=.95,true)')
+        self.render_tick()
+        expect(self.page.locator('.inspect-rider[data-rider=c2]')).to_be_focused()
+        self.page.keyboard.press('Enter')
+        expect(self.page.locator('#comparison-rider')).to_contain_text('Brian')
+        expect(self.page.locator('#comparison-reason')).to_contain_text('endurance')
+        self.assertEqual(self.game('g.actions'), [])
+
     def test_preview_is_read_only_and_keyboard_confirmation_keeps_riders_free(self):
         self.start()
         before = self.snapshot()

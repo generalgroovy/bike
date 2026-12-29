@@ -279,23 +279,54 @@ export function installPlaytestLogistics(Type) {
     this.logDispatch('prefer', d, { rider: rider?.name ?? null });
     return true;
   };
+  // Changing channels changes appeal, not the route. Plan each rider and
+  // competing job once for this snapshot, then rank each signal independently.
+  // Never reuse a snapshot for confirmation: time may have advanced.
+  p.broadcastForecasts = function(d, channels = ['open', 'local', 'priority']) {
+    const otherCalls = this.calledDeliveries().filter(item => item.id !== d.id);
+    const space = this.radioSlots - this.radioUsed() + this.radioCost(d);
+    const options = this.couriers.map(rider => {
+      const plan = planOffer(this, rider, d);
+      const committed = otherCalls.find(item => item.id === rider.deliberation?.deliveryId);
+      const other = otherCalls.map(delivery => ({
+        delivery, score: scoreOffer(this, rider, delivery, planOffer(this, rider, delivery))
+      })).sort((a, b) => b.score - a.score)[0];
+      return { rider, plan, committed, other };
+    });
+
+    return Object.fromEntries(channels.map(channel => {
+      const probe = { ...d, called: true, channel };
+      const rows = options.map(({ rider, plan, committed, other }) => {
+        const score = scoreOffer(this, rider, probe, plan);
+        const competing = committed ?? (other?.score > score ? other.delivery : null);
+        const preference = probe.preferredRiderId === rider.id ? 'personal invitation'
+          : probe.sweetened ? 'courier bonus'
+          : RIDER_BIKES[rider.bikeType]?.favorite === probe.type ? 'preferred cargo'
+          : channel === 'local' ? 'nearby work signal' : channel === 'priority' ? 'priority signal' : null;
+        const reason = !plan.stops ? plan.reason : competing ? `Considering ${competing.id.toUpperCase()} first`
+          : plan.reason + (preference ? ' · ' + preference : '');
+        const reactionIn = rider.deliberation?.deliveryId === d.id
+          ? Math.max(0, rider.deliberation.readyAt - this.elapsed)
+          : Math.max(0, Math.min(rider.decisionAt - this.elapsed, .16))
+            + Math.max(.25, rider.experience.think / this.modifiers.teamSkill * .67 / (.8 + Math.max(0, score) * .24));
+        return { rider, score, eligible: Number.isFinite(score), competingJob: competing?.id ?? null,
+          reactionIn, reason, appealReasons: appealReasons(this, rider, probe, plan),
+          finishIn: plan.finishIn ?? Infinity, margin: plan.margin ?? -Infinity, mode: plan.mode ?? null };
+      }).sort((a, b) => Number(b.eligible && !b.competingJob) - Number(a.eligible && !a.competingJob)
+        || a.reactionIn - b.reactionIn || b.score - a.score || a.rider.id.localeCompare(b.rider.id));
+      const leader = rows.find(row => row.eligible && !row.competingJob && row.score >= .3);
+      const cost = channel === 'priority' ? 2 : channel === 'off' ? 0 : 1;
+      const available = cost <= space;
+      const reason = !available ? 'Not enough free radio slots'
+        : leader ? `${leader.rider.name} is the strongest current fit. Riders still choose.`
+        : rows.some(row => row.competingJob && row.eligible) ? 'Suitable riders currently prefer other live calls'
+        : 'No rider can currently fit this offer';
+      return [channel, { rider: available && channel !== 'off' ? leader?.rider ?? null : null, rows, available, cost, reason }];
+    }));
+  };
+
   p.broadcastForecast = function(d, channel = 'open') {
-    const probe = { ...d, called: true, channel };
-    const rows = this.couriers.map(rider => {
-      const plan = planOffer(this, rider, probe), score = scoreOffer(this, rider, probe, plan);
-      const otherCalls = this.calledDeliveries().filter(item => item.id !== d.id);
-      const committedThought = otherCalls.find(item => item.id === rider.deliberation?.deliveryId);
-      const strongestOther = otherCalls.map(delivery => ({ delivery, score: scoreOffer(this, rider, delivery, planOffer(this, rider, delivery)) })).sort((a, b) => b.score - a.score)[0];
-      const competing = committedThought ?? (strongestOther?.score > score ? strongestOther.delivery : null);
-      const preference = probe.preferredRiderId === rider.id ? 'personal invitation' : probe.sweetened ? 'courier bonus' : RIDER_BIKES[rider.bikeType]?.favorite === probe.type ? 'preferred cargo' : channel === 'local' ? 'nearby work signal' : channel === 'priority' ? 'priority signal' : null;
-      const reason = !plan.stops ? plan.reason : competing ? `Considering ${competing.id.toUpperCase()} first` : `${plan.reason}${preference ? ` · ${preference}` : ''}`;
-      const reactionIn = rider.deliberation?.deliveryId === d.id ? Math.max(0, rider.deliberation.readyAt - this.elapsed) : Math.max(0, Math.min(rider.decisionAt - this.elapsed, .16)) + Math.max(.25, rider.experience.think / this.modifiers.teamSkill * .67 / (.8 + Math.max(0, score) * .24));
-      return { rider, score, eligible: Number.isFinite(score), competingJob: competing?.id ?? null, reactionIn, reason, appealReasons: appealReasons(this, rider, probe, plan), finishIn: plan.finishIn ?? Infinity, margin: plan.margin ?? -Infinity, mode: plan.mode ?? null };
-    }).sort((a, b) => Number(b.eligible && !b.competingJob) - Number(a.eligible && !a.competingJob) || a.reactionIn - b.reactionIn || b.score - a.score || a.rider.id.localeCompare(b.rider.id));
-    const leader = rows.find(row => row.eligible && !row.competingJob && row.score >= .3);
-    const cost = channel === 'priority' ? 2 : channel === 'off' ? 0 : 1;
-    const available = this.radioUsed() - this.radioCost(d) + cost <= this.radioSlots;
-    return { rider: available && channel !== 'off' ? leader?.rider ?? null : null, rows, available, cost, reason: !available ? 'Not enough free radio slots' : leader ? `${leader.rider.name} is the strongest current fit; riders still choose` : rows.some(row => row.competingJob && row.eligible) ? 'Suitable riders currently prefer other live calls' : 'No rider can currently fit this offer' };
+    return this.broadcastForecasts(d, [channel])[channel];
   };
   p.courierChoiceScore = function(c, d, withNoise = true) {
     if (!this.logistics) return old.courierChoiceScore.call(this, c, d, withNoise);

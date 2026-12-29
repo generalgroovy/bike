@@ -307,3 +307,42 @@ test('preference actions and autonomous multi-job journeys replay exactly', () =
   assert.equal(g.outcome, 'success');
   assert.deepEqual(replayRun(g.exportRun(), { city }).exportRun(), g.exportRun());
 });
+
+test('all three signal estimates share one route snapshot, remain pure and respect occupied slots', () => {
+  const g = make({ ruleset:'berlin-dispatch-v8' });
+  const [job, other] = g.deliveries;
+  g.dispatch({type:'radio',jobId:other.id,channel:'priority'});
+  const before = JSON.stringify([g.exportRun(),g.rng,g.couriers,g.deliveries,g.runStats]);
+  const forecasts = g.broadcastForecasts(job);
+  assert.deepEqual(Object.keys(forecasts), ['open','local','priority']);
+  assert.equal(forecasts.priority.available, false);
+  assert.equal(forecasts.open.available, true);
+  assert.equal(forecasts.priority.rider, null);
+  for (const [channel, forecast] of Object.entries(forecasts)) {
+    assert.deepEqual(forecast, g.broadcastForecast(job,channel));
+  }
+  assert.equal(JSON.stringify([g.exportRun(),g.rng,g.couriers,g.deliveries,g.runStats]),before);
+  // A replacement may reuse its own occupied slots.
+  assert.equal(g.broadcastForecasts(other).priority.available,true);
+});
+
+test('each adjustment estimate matches actually changing the offer while the desk is paused', async () => {
+  const { adjustmentForecasts, forecastLabel } = await import('../src/broadcast-preview.js');
+  const g = make({ ruleset:'berlin-dispatch-v8' });
+  const job = g.deliveries[0];
+  const before = g.exportRun();
+  const options = adjustmentForecasts(g, job, 'local', g.extensionOffer(job));
+  assert.deepEqual(g.exportRun(), before);
+  for(const [key, type] of [['bonus','bonus'],['extension','client-call']]) {
+    const actual = replayRun(before, {city});
+    assert.ok(actual.dispatch({type,jobId:job.id}));
+    const adjusted = actual.deliveryById(job.id);
+    assert.deepEqual(options[key],actual.broadcastForecast(adjusted,'local'));
+    assert.equal(adjustmentForecasts(actual,adjusted,'local',actual.extensionOffer(adjusted))[key],null);
+  }
+  const offer = options.extension;
+  const row = offer.rows.find(r => r.rider === offer.rider);
+  assert.equal(forecastLabel(offer, Math.floor), row.rider.name + ' +' + Math.floor(row.margin));
+  assert.equal(forecastLabel({...offer,available:false}, Math.floor),'No space');
+  assert.equal(forecastLabel({available:true,rows:[]}, Math.floor),'No fit');
+});

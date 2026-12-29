@@ -56,6 +56,11 @@ function routeOrigin(game, c, loaded) {
 function simulateStops(game, c, stops, extra = null, enforce = true, detail = false) {
   const jobs = game.riderJobs(c), loaded = jobs.filter(d => d.pickedUp);
   const origin = routeOrigin(game, c, loaded);
+  // The route search starts at the next junction. The rest of the current
+  // street still costs energy under the load on the bike right now.
+  const edgeFatigue = detail && origin.seconds > 0
+    ? origin.seconds * .00315 * c.experience.fatigue * game.modifiers.fatigue * loadHandling(game, c, loaded).fatigue
+    : 0;
   let nodeId = origin.nodeId, seconds = origin.seconds, peakKg = game.riderLoad(c), fatigue = c.fatigue;
   const arrivals = {}, finishes = {}, pickups = {}, itinerary = [];
   for (let i = 0; i < stops.length; i++) {
@@ -96,7 +101,15 @@ function simulateStops(game, c, stops, extra = null, enforce = true, detail = fa
       loadAfterKg: loaded.reduce((sum, item) => sum + (item.weightKg ?? 0), 0) });
     nodeId = target;
   }
-  return { stops, seconds, finishes, pickups, arrivals, peakKg, fatigue, endNodeId: nodeId, itinerary };
+  const plan = { stops, seconds, finishes, pickups, arrivals, peakKg, fatigue, endNodeId: nodeId, itinerary };
+  if (detail) {
+    // RIDER_SYSTEM.completeDelivery charges .025 once per successful drop.
+    // Keep this forecast separate from the planner's historical fatigue:
+    // changing that value would alter acceptance and replay in v6–v8.
+    const projected = fatigue + edgeFatigue + .025 * Object.keys(finishes).length;
+    plan.projectedEndurance = game.riderEndurance({ fatigue: projected, enduranceMax: c.enduranceMax }).current;
+  }
+  return plan;
 }
 
 function planOffer(game, c, d) {
@@ -184,7 +197,7 @@ function offerConsequences(game, c, d, plan) {
   const detailed = simulateStops(game, c, plan.stops, d, false, true);
   const baseline = plan.baseline;
   return { ...base, pickupIn: plan.pickups[d.id], finishIn: plan.finishIn, margin: plan.margin, mode: plan.mode,
-    endurance: { ...current, projected: Math.round((1 - clamp(plan.fatigue, 0, 1)) * current.max) },
+    endurance: { ...current, projected: detailed?.projectedEndurance ?? null },
     load: { ...base.load, peakKg: plan.peakKg },
     addedTourSeconds: plan.seconds - (baseline?.seconds ?? 0), baselineTourSeconds: baseline?.seconds ?? 0, tourSeconds: plan.seconds,
     commitments: game.riderJobs(c).map(job => ({ jobId: job.id,
@@ -215,7 +228,7 @@ export function installPlaytestLogistics(Type) {
     if (!stops.length) return { ...summary, reason: 'No accepted work' };
     const plan = simulateStops(this, c, stops, null, false, true);
     if (!plan) return { ...summary, feasible: false, reason: 'Remaining route cannot currently be estimated', tourSeconds: null };
-    return { ...summary, endurance: { ...endurance, projected: Math.round((1 - clamp(plan.fatigue, 0, 1)) * endurance.max) },
+    return { ...summary, endurance: { ...endurance, projected: plan.projectedEndurance },
       load: { ...summary.load, peakKg: plan.peakKg }, tourSeconds: plan.seconds, itinerary: plan.itinerary };
   };
   p.addCourier = function() {

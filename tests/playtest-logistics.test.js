@@ -273,9 +273,13 @@ test('remaining rider tours stay inspectable through pickup handoff, delivery-wi
   assert.equal(waiting.itinerary[0].waitSeconds, d.deliverAfter - g.elapsed);
   assert.equal(waiting.tourSeconds, d.deliverAfter - g.elapsed + g.handoffTime(d).dropoff);
   assert.equal(waiting.load.currentKg, .5);
-  assert.equal(waiting.endurance.current, waiting.endurance.projected, 'Standing at the door does not consume riding endurance');
+  assert.equal(waiting.endurance.projected, Math.round((1 - (c.fatigue + .025)) * waiting.endurance.max),
+    'Waiting costs no energy, while the pending delivery still does');
+  advance(g, 10);
+  assert.equal(g.riderEndurance(c).current, waiting.endurance.current, 'Waiting alone consumes no endurance');
+  assert.equal(g.riderTour(c).endurance.projected, waiting.endurance.projected);
 
-  advance(g, 60);
+  advance(g, 50);
   assert.equal(d.status, 'completed');
   const empty = g.riderTour(c);
   assert.equal(empty.feasible, true);

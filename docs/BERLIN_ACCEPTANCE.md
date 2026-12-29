@@ -1,10 +1,20 @@
 # Send It — Berlin acceptance build
 
-9 October 2026 · full-city ruleset `berlin-dispatch-v8` · original score **Spokes & Postcards**
+29 December 2026 · desktop 0.24.0 · full-city ruleset `berlin-dispatch-v8` · original score **Spokes & Postcards**
 
 [Guided first shift](https://generalgroovy.github.io/bike/preview/berlin/?city=berlin&mode=training&district=mitte&seed=BERLIN-1) · [Citywide desk](https://generalgroovy.github.io/bike/preview/berlin/?city=berlin&mode=standard&district=citywide&seed=BERLIN-1) · [Map provenance](https://generalgroovy.github.io/bike/preview/berlin/map-data.html)
 
 Berlin is the first acceptance map. It covers the complete official city boundary, all 97 localities and 12 boroughs. The next gate is player understanding, enjoyment and actual-phone testing within Berlin, before another city or more management systems.
+
+## New checks for 0.24
+
+- Choose **Daily ride**. The locality shown on the stamp must match the opening. Reload the resulting URL before making any calls. The seed, riders, offers and clock should match. A previous date remains playable through its link.
+- In the guided opening, focus a job and use ↑ or ↓. Compare channels with ← or → on a radio button. A preview must leave all three slots free. Holding Enter on the first click must never confirm. Escape should discard a preview.
+- Pay a bonus on D1, confirm All riders and reload before starting time. Try opening a fresh desk and cancel the replacement prompt. Resume with D1 selected, €5, one slot used and a paused clock. In a separate tab change the saved shift. The older tab must warn on its next save and preserve the newer record.
+- Start the clock, open Help, then hide the page and return. Closing Help must leave the clock paused.
+- Let a job expire without a call. At review, check its failure stage. Retry the same opening, then check the previous best against this attempt. A different seed must have its own record.
+
+See [the engineering guide](../LEARNING.md) for the complete test sequence, measurements and compatibility boundaries.
 
 ## A believable decision with a visible consequence
 
@@ -24,7 +34,7 @@ The vocabulary stays compact:
 
 The client offer displays the actual extra time, fee deduction and resulting fee before the click. It rejects repeated agreements, claimed or expired jobs and extensions with less than five useful seconds before closing. The shift review records concessions and bonuses separately. The saved action record includes the negotiation.
 
-**First click previews, second click broadcasts.** The preview names the likely volunteer, why the offer fits, the estimated finish and radio cost. It compares other live offers and current deliberations. If the leading rider or offer changes before confirmation, the click refreshes the forecast instead. Changing the selected job or improving the offer clears the draft. Preview, map and selection actions never appear in the saved action history. Rider estimates expands the other candidates and their reasons for passing. These are current estimates, not promises or future assignments.
+**First click previews, second click broadcasts.** The preview names the likely volunteer, why the offer fits, the estimated finish and radio cost. It compares other live offers and current deliberations. If the leading rider or offer changes before confirmation, the click refreshes the forecast instead. Changing the selected job or improving the offer clears the draft. Preview, map and selection actions never appear in the saved action history. Compare riders shows other candidates and their reasons for passing. These are current estimates, not promises or future assignments.
 
 ## Bikes, endurance and two-job routes
 
@@ -62,7 +72,7 @@ Cargo becomes picked up only after collection finishes; payment arrives only aft
 
 Real route distances coexist with compressed riding and shift time. These handoff durations are tuned game time, not measured Berlin service times. Existing traffic-direction, cargo, fatigue, break and roadwork systems remain part of the causal model. Future disruptions and autonomous choices can still change a forecast.
 
-V7 is explicitly versioned. V4, v5 and v6 retain their former movement, demand and decision rules, and the Inner Ring retains v3. Resuming an older saved shift uses its recorded ruleset; a fresh full-city shift uses v7. Every personal invitation is a validated replay action; a broadcast preview is presentation state only.
+The full city defaults to v8, which adds rider wellbeing. Older full-city saves retain v4–v7 behavior. The Inner Ring defaults to v3. Each replay uses its recorded rules. Every personal invitation is a validated replay action; a broadcast preview is presentation state only.
 
 ## Berlin, with real building detail
 
@@ -126,7 +136,7 @@ Serve the feature checkout over HTTP:
 python -m http.server 8080
 ```
 
-Open `http://localhost:8080/`. Choose a locality or the citywide starting bases, then a guided or standard shift. Click All riders to preview the first offer, then Send call to broadcast. Start shift advances time. Inspect a job to compare implications, tap a bike to locate a rider and zoom further for footprints.
+Open `http://localhost:8080/`. Choose a locality or the citywide starting bases, then a guided or standard shift. Click All riders to preview the first offer, then press the same button again to broadcast. Start shift advances time. Inspect a job to compare implications, tap a bike to locate a rider and zoom further for footprints.
 
 ```sh
 npm test
@@ -136,6 +146,10 @@ python -m playwright install chromium
 python e2e/browser_smoke.py
 python e2e/playtest_smoke.py
 python e2e/city_smoke.py
+python e2e/decision_smoke.py
+python e2e/wellbeing_smoke.py
+python e2e/desk_ux_smoke.py
+python e2e/postcard_smoke.py
 node tools/replay-playtest.mjs path/to/shift.json
 python tools/render-score-demo.py path/to/output-folder
 ```

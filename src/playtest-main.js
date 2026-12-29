@@ -526,7 +526,25 @@ function renderDecisions(d, signal) {
   const effects=$('#channel-effects');if(!effects.children.length)for(const channel of brief.channels){const p=document.createElement('p');p.innerHTML='<strong></strong><span></span>';effects.append(p);}
   brief.channels.forEach((channel,i)=>{const el=effects.children[i];setWithin(el,'strong',`${channel.id.toUpperCase()} · ${channel.eligible} ready ${channel.eligible===1?'rider':'riders'} can consider`);setWithin(el,'span',channel.detail);});
 }
-$('#offer-options').addEventListener('toggle', () => { if (game) renderSelection(); });
+// The native details toggle is asynchronous. A quick Tab can place focus
+// before the estimates expand, pushing the control under the bottom shortcuts.
+function revealOfferControl() {
+  const control = document.activeElement;
+  if (innerWidth > 850 || !control?.matches('#offer-options :is(select,button,summary)')) return;
+  const rect = control.getBoundingClientRect();
+  if (!rect.height) return;
+  const sticky = $('#job-actions[data-preview=true] .radio-choices');
+  const top = $('.desk-toolbar').getBoundingClientRect().bottom + (sticky?.offsetHeight ?? 0) + 8;
+  const bottom = $('.mobile-desk-nav').getBoundingClientRect().top - 8;
+  const shift = rect.top < top ? rect.top - top : Math.max(0, rect.bottom - bottom);
+  if (shift) window.scrollBy({top:shift, behavior:'instant'});
+}
+$('#offer-options').addEventListener('focusin', revealOfferControl);
+$('#offer-options').addEventListener('toggle', () => {
+  if (!game) return;
+  renderSelection();
+  revealOfferControl();
+});
 $('#decision-details').addEventListener('toggle',()=>{if($('#decision-details').open){const d=game?.deliveryById(game.selectedDeliveryId);if(d?.status==='waiting')renderDecisions(d);}});
 $('#desk-focus').addEventListener('click',()=>{const {job:id,rider:riderId}=$('#desk-focus').dataset;if(id&&game.deliveryById(id))select(id);else if(riderId){const rider=game.courierById(riderId);if(rider)openRiderWellbeing(rider);}});
 

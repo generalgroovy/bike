@@ -226,6 +226,28 @@ class DeskUXAcceptance(unittest.TestCase):
                 self.page.screenshot(path=str(desk.REPORTS/f'desk-mobile-{width}.png'), full_page=True)
                 self.assertEqual(self.snapshot(), before)
 
+    def test_fast_focus_before_offer_estimates_expand_stays_above_mobile_navigation(self):
+        self.start()
+        self.page.set_viewport_size({'width':390,'height':844})
+        before = self.snapshot()
+        # Reproduce opening and reaching the select in a single task. The
+        # browser delivers the details toggle (and inserts estimates) later.
+        self.page.locator('.mobile-desk-nav a[href="#contract-title"]').click()
+        self.page.evaluate("""() => {
+            const field = document.querySelector('#preferred-rider');
+            const nav = document.querySelector('.mobile-desk-nav').getBoundingClientRect();
+            document.querySelector('#offer-options').open = true;
+            field.focus({preventScroll:true});
+            window.scrollBy(0, field.getBoundingClientRect().bottom - (nav.top - 60));
+        }""")
+        expect(self.page.locator('#adjustment-estimates')).to_be_visible()
+        field = self.page.locator('#preferred-rider')
+        expect(field).to_be_focused()
+        box = field.bounding_box()
+        nav = self.page.locator('.mobile-desk-nav').bounding_box()
+        self.assertLessEqual(box['y'] + box['height'], nav['y'])
+        self.assertEqual(self.snapshot(), before)
+
     def test_departure_warning_survives_filters_and_compact_rider_cards(self):
         self.start('standard')
         self.game('''(()=>{const c=g.couriers[0],w=g.riderWellbeing(c);

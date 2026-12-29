@@ -25,6 +25,7 @@ test('the full city pack preserves all 97 localities and its compressed payload 
 
 test('all playable full-city addresses are reachable outward and back under directed street rules',()=>{
   const g=make();
+  assert.equal(g.nodeMap,g.graph.nodeMap,'one shared node index per shift');
   for(const reverse of [false,true]) {
     const seen=new Set([g.depotNodeId]),stack=[g.depotNodeId];
     while(stack.length){const from=stack.pop();for(const {to,edge:e} of g.graph.adjacency.get(from)) {

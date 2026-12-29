@@ -23,7 +23,11 @@ generateBerlin(city=BERLIN){
   this.parks=BERLIN.parks.map(p=>({...p,polygon:p.polygon.map(q=>[...q])}));
   this.river=BERLIN.river.map(p=>[...p]);this.canal=BERLIN.canal.map(p=>[...p]);this.landmarks=BERLIN.landmarks.map(l=>({...l}));this.ringStations=BERLIN.ringStations.map(s=>({...s}));this.ringPath=BERLIN.ringPath.map(p=>[...p]);this.unlockStages=BERLIN.unlockStages.map(s=>({...s,bounds:{...s.bounds},districts:[...s.districts]}));
   this.nodes=BERLIN.nodes.map(n=>({...n,address:n.address?{...n.address}:n.address}));this.edges=BERLIN.edges.map(e=>({...e,streetNames:[...(e.streetNames??[e.streetName])]}));this.visualEdges=BERLIN.visualEdges.map(e=>({...e,streetNames:[...(e.streetNames??[e.streetName])]}));this.addressNodes=this.nodes.filter(n=>n.kind==='address');this.streetCatalog=[...BERLIN.streetCatalog];
-  this.nodeMap=new Map(this.nodes.map(n=>[n.id,n]));this.edgeMap=new Map();this.edgeIdMap=new Map();for(const e of this.edges){this.edgeMap.set(this.edgeKey(e.a,e.b),e);this.edgeIdMap.set(e.id,e);}this.graph=createGraphIndex(this.nodes,this.edges);this.depotNodeId=this.landmarks.find(l=>l.id==='checkpoint')?.addressNodeId??this.addressNodes.find(n=>n.unlockLevel===1)?.id??this.addressNodes[0]?.id;
+  this.edgeMap=new Map();this.edgeIdMap=new Map();for(const e of this.edges){this.edgeMap.set(this.edgeKey(e.a,e.b),e);this.edgeIdMap.set(e.id,e);}
+  // The router and the simulation use the same nodes for this shift.
+  this.graph=createGraphIndex(this.nodes,this.edges);
+  this.nodeMap=this.graph.nodeMap;
+  this.depotNodeId=this.landmarks.find(l=>l.id==='checkpoint')?.addressNodeId??this.addressNodes.find(n=>n.unlockLevel===1)?.id??this.addressNodes[0]?.id;
 }
 
 applyContract(contract){this.modifiers.reward*=contract.reward??1;this.modifiers.deadline*=contract.deadline??1;this.modifiers.spawnRate*=contract.spawnRate??1;}

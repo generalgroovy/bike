@@ -2,7 +2,7 @@
 
 A dispatcher manages attention, money and time. A rider owns the final decision. This separation is the reason an invitation, a bonus and a spare radio slot are different tools. It also gives you a useful engineering test. If looking at an option changes who accepts it, the interface has broken the game.
 
-This guide follows the **full Berlin v8** game on `feature/berlin-playtest`. The app version is 0.25.0. Optional one-minute puzzles use `berlin-puzzles-v1`. Ruleset, package version, data pack ID and replay format version have independent lifecycles.
+This guide follows the **full Berlin v9** game on `feature/berlin-playtest`. The app version is 0.26.0. Optional one-minute puzzles use `berlin-puzzles-v1`. Ruleset, package version, data pack ID and replay format version have independent lifecycles.
 
 ## Start with one reproducible experiment
 
@@ -12,7 +12,7 @@ Serve the checkout over HTTP with Python 3. No bundler or dependencies are neede
 python -m http.server 8080 --bind 127.0.0.1
 ```
 
-Open [the fixed Mitte opening](http://127.0.0.1:8080/?city=berlin&mode=training&district=mitte&seed=BERLIN-1&ruleset=berlin-dispatch-v8) in a fresh browser profile. Open the desk. In DevTools, run this while paused.
+Open [the fixed Mitte opening](http://127.0.0.1:8080/?city=berlin&mode=training&district=mitte&seed=BERLIN-1&ruleset=berlin-dispatch-v9) in a fresh browser profile. Open the desk. In DevTools, run this while paused.
 
 ```js
 const { Game } = await import('./src/game.js')
@@ -39,6 +39,8 @@ This is a snapshot. Reacquire `Game.lastInstance` after a retry. The small test 
 | [playtest-realism.js](src/playtest-realism.js), [playtest-logistics.js](src/playtest-logistics.js), [playtest-demand.js](src/playtest-demand.js), [rider-wellbeing.js](src/rider-wellbeing.js) | Handovers and deadlines, tours and scoring, capacity-aware arrivals and idle patience. |
 | [broadcast-preview.js](src/broadcast-preview.js), [playtest-decisions.js](src/playtest-decisions.js), [first-shift-coach.js](src/first-shift-coach.js) | Project the present state into choices and explanations. [desk-state.js](src/desk-state.js) names stages. [rider-cards.js](src/rider-cards.js) updates the team strip. |
 | [dispatch-puzzles.js](src/dispatch-puzzles.js), [puzzle-desk.js](src/puzzle-desk.js) | Fixed addresses, arrivals, scoring thresholds, setup, upcoming calls and results. A schedule creates offers. The ordinary rider planner resolves them. |
+| [shift-opportunities.js](src/shift-opportunities.js), [opportunity-desk.js](src/opportunity-desk.js) | Schedule choices near a rider, reserve queue space, issue each job on time, display the offers and rebuild a decision from review. |
+| [advanced-shifts.js](src/advanced-shifts.js), [advanced-setup.js](src/advanced-setup.js) | Versioned goals, fixed openings, play buttons and the rotating advanced desk. |
 | [desk-advance.js](src/desk-advance.js), [puzzle-rewind.js](src/puzzle-rewind.js) | Run fixed steps to a decision, then rebuild a prefix of the command stream for an alternative attempt. |
 | [parcel-stories.js](src/parcel-stories.js), [render-offer.js](src/render-offer.js) | Derive local details and proposed tour geometry without changing the shift random stream. |
 | [render.js](src/render.js), [render-geographic.js](src/render-geographic.js), [render-entities.js](src/render-entities.js) | Canvas 2D layers, camera transforms and riders. [building-details.js](src/building-details.js) manages optional close-up tiles. [radio-desk.js](src/radio-desk.js) and [playtest-score.js](src/playtest-score.js) follow events. Sound is optional. |
@@ -51,12 +53,12 @@ This is a snapshot. Reacquire `Game.lastInstance` after a retry. The small test 
 ## Follow one call from input to delivery
 
 1. **Boot.** The entry module validates scenario parameters, loads the city and calls `begin`. The full pack streams through `DecompressionStream` when available. Equivalent plain JSON supports other browsers. A failed base map stops startup with a retry. Missing building detail leaves the street game usable.
-2. **Prepare.** The constructor creates three riders, €10 and three radio slots. Training opens with two jobs, standard with four. The unopened desk is already paused. Unchanged setup reuses that instance. A new scenario disposes the prior renderer and rebuilds the simulation.
+2. **Prepare.** The constructor creates three riders, €10 and three radio slots. Training opens with two jobs, standard with four. Advanced starts with two ordinary jobs and the first special offers. The unopened desk is already paused. Unchanged setup reuses that instance. A new scenario disposes the prior renderer and rebuilds the simulation.
 3. **Inspect D1.** A radio button calls `previewOrBroadcast`. A draft key includes the job, signal, terms, likely rider and that rider’s stop sequence. Previewing changes the interface only. The next click recomputes the key. If it changed, the player gets the new preview. Otherwise `act` dispatches the call.
 4. **Try the save boundary.** Before sending, pay a D1 bonus via Tailor offer. Then preview and confirm All riders. At tick 0 the desk has €5 left, one occupied slot and no assigned rider. Reload and resume. D1 should still be selected and live. This is covered by [city_smoke.py](e2e/city_smoke.py).
 5. **Start time.** `requestAnimationFrame` accumulates wall time, capped at 0.25 seconds per frame. Each update consumes 1/60 second. The simulation applies the selected speed internally. Paused, terminal and upgrade states guard updates. The map draws separately and routine panel refreshes run about every 125 ms. Actions also trigger immediate rendering.
 6. **Let the riders answer.** Each tick advances events, creates eligible work, checks expiry and updates riders. A rider considers live calls, takes time to think and can volunteer if the work still fits. Acceptance frees the slot. Pickup, loading, travel, a possible delivery window and handover change the rider’s route and load. Idle patience is suspended while working or on break.
-7. **Finish.** The upgrade choice stops play halfway through arrivals. Training admits work for 120 seconds, standard for 480. Up to 60 more seconds allow finishing outstanding jobs. The shift can close earlier when the queue clears after arrivals, reputation collapses or the whole team leaves. At review, inspect the highest-fee miss or closest completed handover and download the run.
+7. **Finish.** The upgrade choice stops play halfway through arrivals. Training admits work for 120 seconds, advanced for 240 and standard for 480. Up to 60 more seconds allow finishing outstanding jobs. The shift can close earlier when the queue clears after arrivals, reputation collapses or the whole team leaves. At review, inspect the highest-fee miss or closest completed handover and download the run.
 
 ## Algorithms and data boundaries
 
@@ -79,7 +81,7 @@ Geographic route cache keys are ordered pairs. A reverse trip may require differ
 | Challenge URL | City, ruleset, mode, district where applicable and seed | Opening only. A daily ride uses Berlin calendar parts and a civil-day ordinal modulo the hash-ordered depot list. A DST change cannot skip a locality. |
 | JSON run | Pack ID, ruleset, seed, mode, start, fixed step, ticks, ordered actions and review | Exact decisions and outcome. Same-tick ordering matters. The replay verifies action acceptance, including recorded rejected calls. |
 | Local shift | Run plus selected job under `send-it:shift:<pack-id>` | A paused desk. Unsent drafts, camera and filters are transient. Earlier records without selection fall back to an active job. |
-| Postcards | Up to 24 best attempts, keyed by the challenge tuple | Local comparisons. Success, stamps, deliveries, fewer misses and profit break ties in that order. A card always represents one actual run. |
+| Postcards | Up to 24 best attempts, keyed by the challenge tuple | Local comparisons. Advanced desks rank success and net first. Regular desks rank success, stamps, deliveries, fewer misses and profit. A card always represents one actual run. |
 
 Save after a committed action, periodically at five-second intervals and on interruption. A tick-zero record requires an accepted offer change. A preview or a pause alone must never replace a previous run. A stale tab compares the stored string before a write or removal. This catches intervening changes but is not an atomic multi-tab transaction. Storage denial leaves the game playable and downloadable. A cross-device leaderboard would need a separate trust and persistence model.
 
@@ -113,11 +115,35 @@ Open [Soundcheck locally](http://127.0.0.1:8080/?puzzle=soundcheck). The URL res
 
 **Exercise.** In a local branch, change one puzzle’s fee. First predict whether the rider’s choice changes. Compare a blanket broadcast with two selective plans and capture both records. Verify that a bonus paid for a passed job stays spent, and replay the result before changing any other rule. For a released layout or scoring change, preserve the old puzzle descriptor and add a new version so shared links and earlier records still resolve. See [the comparison and worked examples](docs/DISPATCH_PUZZLES.md).
 
+## Trace a live round trip
+
+Open [Round trip locally](http://127.0.0.1:8080/?advanced=returns). Leave time paused. Inspect the first offer set with this snippet.
+
+```js
+const { Game } = await import('./src/game.js')
+const g = Game.lastInstance
+const run = g.opportunities[0]
+console.table(run.jobs.map(({leg, pickupId, dropoffId, fee, at, due, jobId}) =>
+  ({leg, pickupId, dropoffId, fee, at, due, jobId})))
+const [, out, back] = run.jobs
+console.assert(out.dropoffId === back.pickupId && !back.jobId)
+```
+
+1. **Generate.** `scheduleRuns` uses a separate seed for story order and address search. `updateRuns` asks for a real rider’s predicted endpoint and remaining travel time. The address index narrows candidates, then the directed graph checks both journeys. The sparse fallback allows more time and pay. A busy desk can defer a set. No route search assigns a rider.
+2. **Announce.** A scheduled leg already has terms but receives its `jobId` only when spawned. Demand reserves room for it. Regular work continues to use free rider capacity. The simulation owns time, the browser records a pause on a new set or timed pickup. The radio forecast still checks both jobs on the actual tour.
+3. **Choose.** Compare solo with outbound. Pay a bonus, then pass the unclaimed job. Check that the slot is free, the €5 is gone and reputation is unchanged. For accepted work, `failDelivery` keeps the standard penalty. v8 retains its old demand and decisions.
+4. **Rebuild.** Every set records the tick and action count at its first arrival. `rewindRun` can rebuild even a set the player ignored. Replaying only to the tick would accidentally keep later decisions made on that same pause. The reconstructed desk has the original rules and seed. The completed postcard remains in the album.
+5. **Rotate.** `dailyChallenge` reads Berlin calendar parts and rotates three profiles independently of the 97 hash-ordered depots. The two cycle lengths have no common factor above one. The menu uses wall time, a running desk never re-reads the date. A shared URL resolves to the explicit ruleset, seed and locality.
+
+**Exercise.** Run the [strategy comparison](docs/STRATEGIC_SHIFTS.md). Change the decision interval with `--cadence=5`. Explain one earnings reversal by checking which rider accepted the first ordinary job. For a new advanced variant, keep the released definitions, add a new versioned descriptor and validate the daily rotation, storage, replay and sparse districts before changing the menu.
+
 ## Test, debug and publish
 
 Use Node 24 for the built-in test runner. The browser suites use Python Playwright, independently of the desktop development packages. Run from the repository root in a Python virtual environment.
 
 ```sh
+node --test tests/advanced-shifts.test.js tests/shift-opportunities.test.js tests/advanced-postcard.test.js
+node tools/compare-shifts.mjs --days=12
 node --test tests/dispatch-puzzles.test.js tests/offer-map.test.js tests/parcel-stories.test.js tests/radio-desk.test.js
 node --test tests/daily-shift.test.js tests/shift-storage.test.js tests/tour-endurance.test.js tests/shift-debrief.test.js
 npm test

@@ -4,7 +4,7 @@
 
 ## The design problem
 
-Send It is strongest when a courier surprises you and you can explain why. It is weakest when “All riders” and waiting are the whole strategy. Three short stories isolate different decisions. Regular shifts keep their existing rules, saved runs and daily openings.
+Send It is strongest when a courier surprises you and you can explain why. It is weakest when “All riders” and waiting are the whole strategy. Three short stories isolate different decisions. Version 0.25 isolated these decisions in puzzles. Version 0.26 also brings them to [regular and advanced shifts](STRATEGIC_SHIFTS.md). Older records keep their original rules.
 
 ## What other games teach us
 

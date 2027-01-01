@@ -12,7 +12,11 @@ Radio replies show the actual speaker’s bicycle and map color. The first confi
 
 Setup opens a paused desk. Opening it with unchanged settings retains the already-prepared game and map; choosing another duration or locality still prepares the requested run. Saved-shift restoration and exact retry keep their original rules.
 
-## Three stamps
+## Advanced stamps in 0.26
+
+The [advanced and daily challenges](STRATEGIC_SHIFTS.md) show net, gold and whole-crew progress. The two earnings stamps use net profit after paid bonuses and fee concessions. A successful attempt outranks an unsuccessful one, then net, stamps, completed deliveries and fewer misses decide. The date seed and ruleset keep daily results separate from fixed openings.
+
+## Three regular stamps
 
 The setup presents the goals; the delivery counter opens their current progress. Inspecting **Stamps & postcards** holds the clock until the dialog closes.
 
@@ -30,7 +34,7 @@ The finished-shift review produces a standalone 960 × 640 SVG postcard. It incl
 
 The map uses real street geometry and marks the pickup and delivery points of completed jobs. It does not claim to show the route a rider travelled. The SVG includes source attribution and a text description, works without external image assets, and can be saved with **Save postcard**.
 
-The device album keeps up to 24 distinct challenges, with one best finished attempt per challenge. A challenge is identified by city, ruleset, seed, mode and starting locality. Attempts are compared in this order: successful outcome, number of stamps, completed deliveries, fewer misses, then net earnings. The album preserves a single actual attempt; it never combines stamps from different runs.
+The device album keeps up to 24 distinct challenges, with one best finished attempt per challenge. A challenge is identified by city, ruleset, seed, mode and starting locality. Regular attempts are compared in this order: successful outcome, number of stamps, completed deliveries, fewer misses, then net earnings. The album preserves a single actual attempt; it never combines stamps from different runs.
 
 The album uses local storage and has no account, server leaderboard or cross-device sync. If storage is unavailable, the review still offers the SVG download.
 

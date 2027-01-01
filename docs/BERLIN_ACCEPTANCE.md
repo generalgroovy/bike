@@ -1,12 +1,20 @@
 # Send It — Berlin acceptance build
 
-1 January 2027 · desktop 0.25.0 · full-city ruleset `berlin-dispatch-v8` · original score **Spokes & Postcards**
+1 January 2027 · desktop 0.26.0 · full-city ruleset `berlin-dispatch-v9` · original score **Spokes & Postcards**
 
 [Guided first shift](https://generalgroovy.github.io/bike/preview/berlin/?city=berlin&mode=training&district=mitte&seed=BERLIN-1) · [Citywide desk](https://generalgroovy.github.io/bike/preview/berlin/?city=berlin&mode=standard&district=citywide&seed=BERLIN-1) · [Map provenance](https://generalgroovy.github.io/bike/preview/berlin/map-data.html)
 
 Berlin is the first acceptance map. It covers the complete official city boundary, all 97 localities and 12 boroughs. The next gate is player understanding, enjoyment and actual-phone testing within Berlin, before another city or more management systems.
 
-## Checks for 0.25
+## Checks for 0.26
+
+1. Reach the first delivery without any special instructions. After 34 seconds, inspect the purple offer and compare the pickup on the return. Pass both and check that reputation stays unchanged. Confirm the ordinary target remains six.
+2. Try a nine-minute split start. Check that a special follows the rider’s route, stays optional while unclaimed and counts toward the delivery target if delivered. Keep a preview open across its timed return. Check the clock pauses and the unsent call remains a draft.
+3. Open each advanced shift at 320 px and at desktop width. Compare net, goal and gold with the [balance notes](STRATEGIC_SHIFTS.md). Bonus spending must count immediately. Check a tick-zero pass, reload, resume and finish.
+4. Open the daily challenge, reload its resolved URL and compare its date, locality, ruleset and initial work. Try another date across Berlin midnight. An existing challenge link must still reproduce its own opening.
+5. Rewind a skipped set in review. Check earlier ordinary calls, current fees, offer times and saved progress, then replay the downloaded record. Open a v8 save and check it plays without the new offers.
+
+## Retained checks for 0.25
 
 1. Open **Dispatch puzzles** and try [Encore](https://generalgroovy.github.io/bike/preview/berlin/?puzzle=encore). On a 320 px viewport the three tickets must scroll vertically without horizontal overflow. Test a new game and a shared link.
 2. Preview and fit a tour. Confirm stop order, direction, both legs on repeated streets and an unchanged run when cancelled. Check a bike already partway along a street and a rider with a parcel on board.
@@ -81,7 +89,7 @@ Cargo becomes picked up only after collection finishes; payment arrives only aft
 
 Real route distances coexist with compressed riding and shift time. These handoff durations are tuned game time, not measured Berlin service times. Existing traffic-direction, cargo, fatigue, break and roadwork systems remain part of the causal model. Future disruptions and autonomous choices can still change a forecast.
 
-The full city defaults to v8, which adds rider wellbeing. Older full-city saves retain v4–v7 behavior. The Inner Ring defaults to v3. Each replay uses its recorded rules. Every personal invitation is a validated replay action; a broadcast preview is presentation state only.
+The full city defaults to v9, with optional linked offers and rider wellbeing. Older full-city saves retain v4–v8 behavior. The Inner Ring defaults to v3. Each replay uses its recorded rules. Every personal invitation is a validated replay action; a broadcast preview is presentation state only.
 
 ## Berlin, with real building detail
 

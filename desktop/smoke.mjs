@@ -55,7 +55,7 @@ try{
   await page.context().setOffline(true);
   await page.locator('#start-region').selectOption('spandau');await page.locator('[data-start=training]').click();
   const info=await page.evaluate(async()=>{const {Game}=await import('/src/game.js');const g=Game.lastInstance;return {nodes:g.nodes.length,city:g.cityData.metadata.id,rules:g.ruleset,start:g.startRegion};});
-  assert.deepEqual(info,{nodes:198430,city:'berlin-city-v1-b81f2dddf012',rules:'berlin-dispatch-v8',start:'spandau'});
+  assert.deepEqual(info,{nodes:198430,city:'berlin-city-v1-b81f2dddf012',rules:'berlin-dispatch-v9',start:'spandau'});
   assert.equal(await page.locator('#start-region option').count(),98);
   result.checks.push('complete Berlin and all locality choices load with networking offline');
   await page.locator('.rider-locate').first().click();
@@ -171,8 +171,18 @@ try{
   const downloadPath=path.join(profile,'shift-export.json');
   await app.evaluate(({session},dest)=>session.defaultSession.once('will-download',(_e,item)=>item.setSavePath(dest)),downloadPath);
   await page.evaluate(async()=>{const {Game}=await import('/src/game.js');const a=document.createElement('a');a.download='shift-export.json';a.href=URL.createObjectURL(new Blob([JSON.stringify(Game.lastInstance.exportRun())],{type:'application/json'}));a.click();});
-  await expect.poll(async()=>{try{return JSON.parse(await readFile(downloadPath,'utf8')).ruleset;}catch{return null;}}).toBe('berlin-dispatch-v8');
+  await expect.poll(async()=>{try{return JSON.parse(await readFile(downloadPath,'utf8')).ruleset;}catch{return null;}}).toBe('berlin-dispatch-v9');
   result.checks.push('a shift record exports to a normal local file');
+  await page.locator('#desk-menu > summary').click();
+  await page.locator('#new-shift').click();
+  await expect(page.locator('#daily-challenge')).toBeVisible();
+  await page.locator('#open-advanced').click();
+  await page.locator('[data-advanced=freight]').click();
+  await expect(page.locator('#special-choices [data-leg=late]')).toContainText('24 kg');
+  await page.locator('#special-choices [data-leg=early]').click();
+  await page.locator('#pass-offer').click();
+  await expect(page.locator('#special-choices [data-leg=early]')).toContainText('Passed');
+  result.checks.push('offline challenge menu and Heavy lift preview, weight and pass controls work');
   assert.deepEqual(result.pageErrors,[]);assert.deepEqual(result.failedResources,[]);assert.deepEqual(result.externalRequests,[]);
   result.checks.push('no game requests to external services, missing resources or renderer errors');
   result.passed=true;

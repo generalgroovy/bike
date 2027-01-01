@@ -2,7 +2,27 @@
 
 **Run a bicycle courier desk in real time.** Three riders listen to a shared radio. You decide which offers deserve airtime, what to pay and when to ask a client for more time. The riders decide whether to volunteer. Keep your reputation above zero, keep your crew riding and deliver enough parcels before closing.
 
-[Play Berlin](https://generalgroovy.github.io/bike/preview/berlin/) · [Guided first shift](https://generalgroovy.github.io/bike/preview/berlin/?city=berlin&mode=training&district=mitte&seed=BERLIN-1&ruleset=berlin-dispatch-v8) · [Three bases](https://generalgroovy.github.io/bike/preview/berlin/?city=berlin&mode=standard&district=citywide&seed=BERLIN-1&ruleset=berlin-dispatch-v8) · [Inner Ring](https://generalgroovy.github.io/bike/preview/berlin/?city=inner-ring)
+[Play Berlin](https://generalgroovy.github.io/bike/preview/berlin/) · [Guided first shift](https://generalgroovy.github.io/bike/preview/berlin/?city=berlin&mode=training&district=mitte&seed=BERLIN-1&ruleset=berlin-dispatch-v9) · [Three bases](https://generalgroovy.github.io/bike/preview/berlin/?city=berlin&mode=standard&district=citywide&seed=BERLIN-1&ruleset=berlin-dispatch-v9) · [Inner Ring](https://generalgroovy.github.io/bike/preview/berlin/?city=inner-ring)
+
+## A choice on the way home
+
+On your first shift, finish one delivery. After at least 34 simulated seconds, watch for a purple **Optional** offer. A second parcel will be ready at the first drop-off. Send the first job, wait for the return and preview the rider’s stops. If the route works, you get paid both ways. You can also ignore the pair and reach the same six-delivery goal.
+
+The nine-minute game mixes up to six sets of special offers into ordinary demand. Compare a solo fee with two connected jobs, keep the cargo bike free for an announced load or work around a locked door. Special arrivals pause the desk. A preview stays open until you change it. The optional panel shows the next fee, weight and arrival time.
+
+**Pass** or leave a purple job unclaimed without losing reputation. Paid bonuses stay spent. Once a rider takes it, the deadline counts. Ordinary jobs still count as misses if they expire off air. In review, use **Rewind** beside a set to try another choice from its arrival, keeping your earlier calls.
+
+## Five-minute advanced shifts
+
+Mix ordinary work with up to five sets of offers. Earn the net goal with reputation remaining. Net is delivered fees less bonuses. The starting €10 is your budget. A negotiated extension cuts the fee. Four minutes of arrivals leave up to a minute to finish riding.
+
+| Shift | Strategic choice | Goal | Gold |
+| --- | --- | ---: | ---: |
+| [Round trip · Mitte](https://generalgroovy.github.io/bike/preview/berlin/?advanced=returns) | Which pickup leaves a rider near the next customer? | €530 | €630 |
+| [Heavy lift · Kreuzberg](https://generalgroovy.github.io/bike/preview/berlin/?advanced=freight) | Can a smaller bike free Brian for a 24 kg delivery? | €510 | €620 |
+| [After hours · Neukölln](https://generalgroovy.github.io/bike/preview/berlin/?advanced=windows) | How long will a parcel occupy the bike before the door opens? | €520 | €600 |
+
+[**Daily challenge**](https://generalgroovy.github.io/bike/preview/berlin/?daily=challenge) rotates the advanced rules and the starting district at Berlin midnight. All players get the same opening. Calls and rider positions shape later work. The three rules and 97 localities give 291 distinct pairings per cycle. Your local best, retry and shared link stay tied to that date. **Daily ride** remains the shorter beginner option.
 
 ## One minute, three different problems
 
@@ -25,7 +45,7 @@ Open **Dispatch puzzles** in the shift menu. Choose which jobs deserve a call. R
 
 A job may expire even while off air. Use **Compare riders** to see whether a second parcel fits a tour. Long idle spells wear down a rider’s patience. Tap their satisfaction meter for details.
 
-| Regular Berlin · version 0.25 | Length | Target | Starting bases |
+| Regular Berlin · version 0.26 | Length | Target | Starting bases |
 | --- | ---: | ---: | --- |
 | First shift | 3 min | 6 | Choose one of 97 localities |
 | Daily ride | 3 min | 6 | One shared locality for the Berlin calendar day |
@@ -36,7 +56,7 @@ A job may expire even while off air. Use **Compare riders** to see whether a sec
 ## Controls and review
 
 - **Show tour** fits the likely rider’s stops to the map. Green marks the proposed job, purple marks accepted work and a dashed line shows the approach. Numbers and arrows indicate order and direction. A preview never reserves a rider.
-- **N** selects another unsent job. **Skip to event** or **J** runs up to 20 simulated seconds, then pauses. It stops early for a rider response, new work, a warning or delivery. Use it when the radio is full or no offer is waiting to be sent. Puzzles also allow skipping past idle offers. Deadlines still apply.
+- **N** selects another unsent job. **Skip to event** or **J** runs up to 20 simulated seconds, then pauses. It stops early for a rider response, new work, a warning or delivery. Use it when the radio is full or only optional work remains unsent. Puzzles also allow skipping past idle offers. Deadlines still apply.
 - On a job button, use ↑ / ↓, Home or End to inspect the queue. On a radio button, ← / → previews another available channel. Enter activates the focused option. Escape cancels a preview. Space toggles the clock when focus is outside interactive controls.
 - Drag the map, zoom with the wheel or pinch, or choose a locality to inspect. The camera never relocates a courier. On a phone use Map, Riders, Jobs and Offer to jump between panels.
 - Each finished shift produces a downloadable map postcard and a JSON run record. Review the most valuable missed job or your closest finish. **Retry this exact shift** compares your next result with the previous best for the same challenge.
@@ -58,9 +78,10 @@ python -m http.server 8080 --bind 127.0.0.1
 
 With Node 24, run `npm test` and `node tools/validate-building-details.mjs`. Start with [LEARNING.md](LEARNING.md) for architecture, tracing a call, tests, measurements and exercises. Read [Berlin acceptance](docs/BERLIN_ACCEPTANCE.md) for the playtest checklist.
 
+- [Strategy, daily rotation and measured outcomes](docs/STRATEGIC_SHIFTS.md)
 - [Puzzle design, comparison, test results and solutions](docs/DISPATCH_PUZZLES.md)
 - [Decision estimates](docs/DECISION_DESK.md) · [Rider wellbeing](docs/RIDER_WELLBEING.md) · [Radio and sound](docs/RADIO_AND_RHYTHM.md) · [Postcards](docs/POSTCARDS.md)
 - [Map sources and accuracy](map-data.html) · [City build](docs/BERLIN_FULL_CITY.md) · [Windows packaging](docs/WINDOWS_APP.md)
 - [Publisher on main](https://github.com/generalgroovy/bike/blob/main/docs/PAGES_PREVIEW.md) · [Current live build](https://generalgroovy.github.io/bike/preview/berlin/build.json) · [Classic prototype archive](CLASSIC.md)
 
-The regular full-city ruleset remains `berlin-dispatch-v8`. Puzzle openings use `berlin-puzzles-v1`. Existing supported records keep their recorded rules. `playtest.html` redirects to the current desk. `legacy.html` remains available for earlier systems and regression tests.
+The regular full-city ruleset is `berlin-dispatch-v9`. Puzzle openings use `berlin-puzzles-v1`. Existing supported records keep their recorded rules. `playtest.html` redirects to the current desk. `legacy.html` remains available for earlier systems and regression tests.

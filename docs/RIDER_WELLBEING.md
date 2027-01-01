@@ -1,6 +1,6 @@
 # Rider wellbeing · Send It 0.20
 
-New full-Berlin shifts use `berlin-dispatch-v8`. Each rider starts at 72 / 100 satisfaction. The card shows satisfaction, its current band and waiting time. After a tour ends it also shows how long ago that was. A tour ends when its last accepted parcel is delivered or fails, so a second parcel on the same bike does not create a false gap between tours.
+Rider wellbeing arrived in `berlin-dispatch-v8` and also applies to v9, puzzles and advanced shifts. Each rider starts at 72 / 100 satisfaction. The card shows satisfaction, its current band and waiting time. After a tour ends it also shows how long ago that was. A tour ends when its last accepted parcel is delivered or fails, so a second parcel on the same bike does not create a false gap between tours.
 
 Click or tap the satisfaction meter to pause and inspect the exact rules. The details work with the keyboard, too. Endurance, carried weight, accepted cargo and preferences remain separate: satisfaction is about whether the working day feels worthwhile, not leg strength.
 

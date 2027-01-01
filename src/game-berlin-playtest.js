@@ -1,4 +1,5 @@
-import { ADVANCED_SHIFTS, advancedByRuleset } from './advanced-shifts.js';
+import { payClientTip } from './client-tips.js';
+import { ALL_ADVANCED_SHIFTS, advancedByRuleset } from './advanced-shifts.js';
 import { scheduleRuns, updateRuns } from './shift-opportunities.js';
 import { PUZZLE_RULESET, PUZZLE_SECONDS, puzzleBySeed, issueParcels, netEarnings, nextParcel, passOffer } from './dispatch-puzzles.js';
 import { Game, PERSONALITIES, EXPERIENCE } from './game.js';
@@ -13,8 +14,8 @@ import { installRiderWellbeing } from './rider-wellbeing.js';
 
 export const PLAYTEST_RULESET = 'berlin-dispatch-v1';
 export const GEOGRAPHIC_RULESET = 'berlin-dispatch-v3';
-export const FULL_CITY_RULESET = 'berlin-dispatch-v9';
-export const FULL_CITY_RULESETS = Object.freeze([PUZZLE_RULESET, 'berlin-dispatch-v4', 'berlin-dispatch-v5', 'berlin-dispatch-v6', 'berlin-dispatch-v7', 'berlin-dispatch-v8', FULL_CITY_RULESET, ...ADVANCED_SHIFTS.map(s => s.ruleset)]);
+export const FULL_CITY_RULESET = 'berlin-dispatch-v10';
+export const FULL_CITY_RULESETS = Object.freeze([PUZZLE_RULESET, 'berlin-dispatch-v4', 'berlin-dispatch-v5', 'berlin-dispatch-v6', 'berlin-dispatch-v7', 'berlin-dispatch-v8', 'berlin-dispatch-v9', FULL_CITY_RULESET, ...ALL_ADVANCED_SHIFTS.map(s => s.ruleset)]);
 export const GEOGRAPHIC_RULESETS = Object.freeze(['berlin-dispatch-v2', GEOGRAPHIC_RULESET, ...FULL_CITY_RULESETS]);
 export const PLAYTEST_CITY = 'berlin-curated-v12';
 export const FIXED_STEP = 1 / 60;
@@ -52,7 +53,8 @@ export class BerlinPlaytest extends Game {
     this.advanced = advancedByRuleset(this.ruleset);
     if (this.advanced && (mode !== 'standard' || !startRegion || startRegion === 'citywide'))
       throw new Error('Advanced shifts need one starting locality and standard mode');
-    const hasRuns = this.ruleset === FULL_CITY_RULESET || Boolean(this.advanced);
+    const hasRuns = this.ruleset === FULL_CITY_RULESET || this.ruleset === 'berlin-dispatch-v9' || Boolean(this.advanced);
+    this.clientTips = mode === 'standard' && (this.ruleset === FULL_CITY_RULESET || Boolean(this.advanced?.clientTips));
     this.wellbeing = hasRuns || this.ruleset === 'berlin-dispatch-v8' || Boolean(this.puzzle);
     this.capacityDemand = this.wellbeing || this.ruleset === 'berlin-dispatch-v7';
     this.logistics = this.capacityDemand || this.ruleset === 'berlin-dispatch-v6';
@@ -250,6 +252,12 @@ export class BerlinPlaytest extends Game {
     const created = BASE_GAME_METHODS.spawnDelivery.call(this, { ...options, typeKey, special: false });
     if (!created) return false;
     const d = this.deliveries.at(-1), cargo = CARGO_FAMILIES[typeKey];
+    // Some Berlin squares have a literal "None" in the house-number field.
+    // Keep the original route labels for geographic comparisons and old runs.
+    if (this.ruleset === FULL_CITY_RULESET || this.clientTips) {
+      d.pickupAddress = d.pickupAddress?.replace(/ None$/, '');
+      d.dropoffAddress = d.dropoffAddress?.replace(/ None$/, '');
+    }
     d.cargoSpeed = cargo.speed;
     d.cargoFatigue = cargo.fatigue;
     d.handlingLabel = cargo.detail;
@@ -323,6 +331,7 @@ export class BerlinPlaytest extends Game {
 
   completeDelivery(c, d) {
     RIDER_SYSTEM.completeDelivery.call(this, c, d);
+    if (this.clientTips) payClientTip(this, d);
     if (this.cityData) {
       this.cleanChain++; this.bestChain=Math.max(this.bestChain,this.cleanChain);
       if (this.cleanChain>1&&this.cleanChain%3===0) this.flash(`${this.cleanChain} clean deliveries in a row. The desk is flowing.`,5);
@@ -465,6 +474,7 @@ export class BerlinPlaytest extends Game {
       failed: this.failed, profit: this.cash - this.startingCash, reputation: this.reputation,
       topRider: top.name, topDeliveries: top.completed, causes,
       ...(this.advanced || this.puzzle ? { netTarget: (this.advanced ?? this.puzzle).goal, passed: this.deliveries.filter(d => d.status === 'passed').length } : {}),
+      ...(this.clientTips ? { tipsEarned: this.deliveries.reduce((sum,d) => sum + (d.clientTip ?? 0), 0) } : {}),
       ...(this.opportunities ? { optionalCompleted: this.deliveries.filter(d => d.specialRun && d.status === 'completed').length,
         optionalPassed: this.deliveries.filter(d => d.specialRun && d.status === 'passed').length } : {}),
       lesson: this.advanced ? this.advanced.hint : this.puzzle ? (this.outcome === 'success' ? this.puzzle.ending : this.puzzle.hint) : causes[0].count ? causes[0].tip : 'Clean work. Try the same shift with fewer priority calls or a different upgrade.' };

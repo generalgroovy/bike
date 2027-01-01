@@ -7,6 +7,8 @@ import { FULL_CITY_RULESETS, GEOGRAPHIC_RULESET } from './game-berlin-playtest.j
 export const POSTCARD_STORAGE_KEY = 'send-it:postcards:v1';
 export const POSTCARD_LIMIT = 24;
 
+// Earlier full shifts keep the flow stamp on both new and saved attempts.
+export const usesTipStamp = card => card.ruleset === 'berlin-dispatch-v10' && card.mode === 'standard';
 const OUTCOMES = new Set(['success', 'target-missed', 'collapse', 'team-left']);
 const count = value => Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
 const number = value => Number.isFinite(value) ? value : 0;
@@ -65,6 +67,7 @@ export function postcardFor(game = {}) {
   const contract = puzzle ?? advanced;
   const teamTarget = puzzle?.riders ?? riders.length;
   const net = count(netEarnings(game));
+  const tips = jobs.filter(j => j?.status === 'completed' && j.clientTip > 0).length;
   const stamps = contract ? [
     { id: 'net', label: 'Goal', detail: `Earn €${contract.goal} after bonuses and concessions.`, value: net, target: contract.goal, earned: net >= contract.goal },
     { id: 'gold', label: 'Gold', detail: `Reach €${contract.gold} net in one attempt.`, value: net, target: contract.gold, earned: net >= contract.gold },
@@ -72,7 +75,9 @@ export function postcardFor(game = {}) {
       value: served, target: teamTarget, earned: teamTarget > 0 && served >= teamTarget }
   ] : [
     { id: 'deliveries', label: 'Target met', detail: `Complete ${target} deliveries in this shift.`, value: completed, target, earned: target > 0 && completed >= target },
-    { id: 'flow', label: 'In the flow', detail: `${flowTarget} consecutive deliveries without a miss.`, value: flow, target: flowTarget, earned: flow >= flowTarget },
+    usesTipStamp(game)
+      ? { id: 'tips', label: 'Two tips', detail: 'Earn two customer tips on special deliveries.', value: tips, target: 2, earned: tips >= 2 }
+      : { id: 'flow', label: 'In the flow', detail: `${flowTarget} consecutive deliveries without a miss.`, value: flow, target: flowTarget, earned: flow >= flowTarget },
     { id: 'team', label: 'Whole crew', detail: 'Every rider completes at least one delivery.', value: served, target: riders.length, earned: riders.length > 0 && served === riders.length }
   ];
   const departed = crew.find(rider => rider.offDuty || rider.phase === 'off-duty');
@@ -88,6 +93,7 @@ export function postcardFor(game = {}) {
   else if (failed && late > 0) nextTry = 'Leave a larger finish buffer. An extra job can delay both stops on a rider’s tour.';
   else if (advanced && !stamps[1].earned) nextTry = advanced.hint;
   else if (waiting) nextTry = `Find a fitting offer for ${waiting.name}. A personal invitation adds interest. The rider still decides.`;
+  else if (usesTipStamp(game) && !stamps[1].earned) nextTry = 'Aim for two tips. Check the handover estimate for express rides and the first rider for paired jobs.';
   else if (!stamps[1].earned) nextTry = `Aim for ${flowTarget} deliveries in a row. Protect the finish buffer before adding another call.`;
   else if (!stamps[0].earned) nextTry = `Aim for ${target} deliveries. Look for jobs a busy rider can fit along the way.`;
   else if (outcome === 'success') nextTry = 'All three stamps earned. Replay the same shift and see whether you can keep them with fewer bonuses.';
@@ -146,7 +152,7 @@ function savedCard(value) {
   if (puzzle && (value.mode !== 'training' || puzzleBySeed(value.seed)?.district !== value.district)) return null;
   const advanced = advancedByRuleset(value.ruleset);
   if (advanced && (value.mode !== advanced.mode || value.district === 'citywide')) return null;
-  const expected = puzzle || advanced ? ['net', 'gold', 'team'] : ['deliveries', 'flow', 'team'];
+  const expected = puzzle || advanced ? ['net', 'gold', 'team'] : ['deliveries', usesTipStamp(value) ? 'tips' : 'flow', 'team'];
   const stamps = [];
   for (let index = 0; index < expected.length; index++) {
     const stamp = value.stamps[index];
@@ -162,6 +168,7 @@ function savedCard(value) {
         || !Number.isInteger(rider.completed) || rider.completed < 0 || rider.completed > 10000) return null;
     riders.push({ id: rider.id, name: rider.name, color: rider.color, completed: rider.completed, line: rider.line });
   }
+  if (usesTipStamp(value) && (stamps[1].target !== 2 || stamps[1].value > Math.min(5, value.completed))) return null;
   if (advanced) {
     // Both thresholds use this run's net. A damaged postcard must not put
     // a fictitious stamp or winning score ahead of the next real attempt.

@@ -1,6 +1,6 @@
 // Fixed desks and daily challenges share these rules. A new scoring model
 // needs a new ruleset so a saved or shared run keeps its original target.
-export const ADVANCED_SHIFTS = Object.freeze([
+export const CLASSIC_ADVANCED_SHIFTS = Object.freeze([
   {
     id: 'returns', ruleset: 'berlin-returns-v1', name: 'Round trip',
     district: 'mitte', area: 'Mitte', seed: 'ROUND-TRIP', goal: 530, gold: 630,
@@ -21,4 +21,14 @@ export const ADVANCED_SHIFTS = Object.freeze([
   }
 ].map(shift => Object.freeze({ ...shift, city: 'berlin', mode: 'standard' })));
 
-export const advancedByRuleset = ruleset => ADVANCED_SHIFTS.find(shift => shift.ruleset === ruleset);
+const targets = {
+  returns: { goal: 590, gold: 630, hint: 'Compare the one-stop fee with two fares and a tip. Check who accepted the first leg.' },
+  freight: { goal: 570, gold: 620, hint: 'Compare both loads. A low fee can hide an express tip. Check the bike and delivery time.' },
+  windows: { goal: 610, gold: 650, hint: 'Check the doors and the tip clock separately. Riders carry the parcel until handover.' }
+};
+
+export const ADVANCED_SHIFTS = Object.freeze(CLASSIC_ADVANCED_SHIFTS.map(shift =>
+  Object.freeze({ ...shift, ...targets[shift.id], ruleset: 'berlin-' + shift.id + '-v2', clientTips: true })));
+
+export const ALL_ADVANCED_SHIFTS = Object.freeze([...CLASSIC_ADVANCED_SHIFTS, ...ADVANCED_SHIFTS]);
+export const advancedByRuleset = ruleset => ALL_ADVANCED_SHIFTS.find(shift => shift.ruleset === ruleset);

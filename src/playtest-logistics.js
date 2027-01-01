@@ -1,3 +1,4 @@
+import { bookRoute } from './client-tips.js';
 import { shortestPathIndexed } from './graph.js';
 
 // v6 keeps the dispatcher indirect: an offer changes appeal, never ownership.
@@ -399,6 +400,7 @@ export function installPlaytestLogistics(Type) {
     this.runStats.riderChoices++;
     this.logDispatch('claim', d, { rider: c.name, score, mode: plan.mode });
     this.invalidateDeliberations(d.id);
+    if (this.clientTips) bookRoute(this, d);
     this.flash(`${c.name} accepted ${d.id.toUpperCase()} · ${plan.reason.toLowerCase()}`, 3);
     return true;
   };

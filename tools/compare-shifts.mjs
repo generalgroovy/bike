@@ -1,3 +1,4 @@
+import { readOffer } from './customer-strategy.mjs';
 import { readFileSync } from 'node:fs';
 import { BerlinPlaytest, FIXED_STEP, FULL_CITY_RULESET } from '../src/game-berlin-playtest.js';
 import { decodeInnerRing } from '../src/inner-ring-city.js';
@@ -39,6 +40,7 @@ function play({ mode, district, seed, ruleset }, policy) {
         if (job.status !== 'waiting' || job.called || g.radioUsed() >= g.radioSlots) continue;
         if (job.specialRun && policy === 'ordinary') continue;
         if (policy === 'select' && ['single', 'early'].includes(job.leg)) continue;
+        if (job.specialRun && policy === 'read' && !readOffer(g, job)) continue;
         if (policy === 'invite' && !invite(g, job)) continue;
         g.dispatch({ type: 'radio', jobId: job.id, channel: 'open' });
       }
@@ -51,6 +53,7 @@ function play({ mode, district, seed, ruleset }, policy) {
     seed, district, rules: g.advanced?.id ?? mode + '-' + g.ruleset.split('-').at(-1), policy,
     done: g.completed, missed: g.failed, net: g.cash - g.startingCash,
     runs: new Set(special.map(j => j.specialRun)).size, specials: completed.length,
+    tips: g.shiftReview().tipsEarned ?? 0,
     fees: completed.reduce((sum, j) => sum + j.reward, 0),
     goal: g.advanced ? '€' + g.advanced.goal : g.config.target, outcome: g.outcome
   };
@@ -61,7 +64,7 @@ function compare(ride, advanced = false) {
   if (!advanced) rows.push(play({ ...ride, ruleset: 'berlin-dispatch-v8' }, 'all'));
   rows.push(play(ride, 'all'));
   if (!advanced) rows.push(play(ride, 'ordinary'));
-  if (ride.mode === 'standard') rows.push(play(ride, 'select'), play(ride, 'invite'));
+  if (ride.mode === 'standard') rows.push(play(ride, 'select'), play(ride, 'invite'), play(ride, 'read'));
 }
 for (const [mode, district] of [['training', 'mitte'], ['standard', 'mitte'], ['standard', 'citywide']]) {
   compare({ mode, district, seed: 'BERLIN-1', ruleset: FULL_CITY_RULESET });

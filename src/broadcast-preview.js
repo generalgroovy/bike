@@ -1,3 +1,5 @@
+import { tipState } from './client-tips.js';
+
 // Read-only forecasts also support saved shifts from earlier rulesets.
 export function forecastBroadcast(game, job, channel) {
   if (game.logistics) return game.broadcastForecast(job, channel);
@@ -12,8 +14,13 @@ export function forecastBroadcast(game, job, channel) {
   return { rider: best?.rider ?? null, rows, reason: best?.reason ?? 'No likely volunteer. Improve the offer or allow the team to recover.' };
 }
 
-export function previewKey(job, channel, forecast) {
-  return JSON.stringify([job.id, channel, job.status, job.preferredRiderId ?? null,
+export function previewKey(job, channel, forecast, game) {
+  // A partner accepts, or the express window expires, while the player
+  // is thinking. Ask for review once when the terms actually change.
+  const run = job.specialRun && game?.opportunities?.[job.specialRun - 1];
+  const terms = run?.tip ? [tipState(game, run), run.booked,
+    ...run.jobs.map(spec => game.deliveryById(spec.jobId)?.courierId)] : [];
+  return JSON.stringify([...terms, job.id, channel, job.status, job.preferredRiderId ?? null,
     job.reward, job.bonusPaid, job.deadlineAt, forecast.rider?.id ?? null,
     forecast.rider?.stops?.map(stop => [stop.jobId, stop.kind]) ?? []]);
 }

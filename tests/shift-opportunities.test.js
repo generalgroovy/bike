@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { BerlinPlaytest, FIXED_STEP, replayRun } from '../src/game-berlin-playtest.js';
 import { decodeInnerRing } from '../src/inner-ring-city.js';
-import { ADVANCED_SHIFTS } from '../src/advanced-shifts.js';
+import { ADVANCED_SHIFTS, CLASSIC_ADVANCED_SHIFTS } from '../src/advanced-shifts.js';
 import { dailyChallenge } from '../src/daily-shift.js';
+import { readOffer } from '../tools/customer-strategy.mjs';
 import { remainingOffers } from '../src/shift-opportunities.js';
 import { rewindRun } from '../src/puzzle-rewind.js';
 import { canAdvance, advanceToEvent } from '../src/desk-advance.js';
@@ -93,8 +94,8 @@ test('event advance can leave optional work on the table and stops at the advert
   assert.equal(g.dispatch({type:'pass',jobId:out.jobId}),false);
 });
 
-test('each advanced desk rewards deliberate routing while keeping its normal delivery queue', () => {
-  for (const shift of ADVANCED_SHIFTS) {
+test('each 0.26 advanced desk rewards deliberate routing while keeping its normal delivery queue', () => {
+  for (const shift of CLASSIC_ADVANCED_SHIFTS) {
     const all = play(desk(shift));
     const select = play(desk(shift), d => !['single','early'].includes(d.leg));
     assert.equal(all.outcome,'target-missed',shift.name);
@@ -136,4 +137,55 @@ test('a sparse depot has a reachable opening and advanced rules reject ambiguous
   assert.ok(g.deliveryFeasibility(g.deliveryById(out.jobId)).best);
   assert.throws(() => desk({...shift,district:'citywide'}),/one starting locality/);
   assert.throws(() => desk({...shift,mode:'training'}),/one starting locality/);
+});
+
+test('0.26 full and advanced replay snapshots retain the original economy, routes and decisions', () => {
+  for (const [shift,hash] of [
+    [{mode:'standard', ruleset:'berlin-dispatch-v9'}, '8eaf8a0ae11ae18485523b541d8efa2ef2e9c72ee60a9067f998a2d46ab0e26e'],
+    [CLASSIC_ADVANCED_SHIFTS[0], 'c9d7ac6704ae195946120704c16b0c8a800dc49f7c639470cf37a4068e55f90f']
+  ]) {
+    const g=play(desk(shift));
+    const snap={run:g.exportRun(),rng:g.rng.state,couriers:g.couriers,deliveries:g.deliveries,opportunities:g.opportunities};
+    assert.equal(createHash('sha256').update(JSON.stringify(snap)).digest('hex'),hash);
+  }
+});
+
+test('each current fixed desk has a gold path using forecasts, invitations and the open radio', () => {
+  for (const shift of ADVANCED_SHIFTS) {
+    const g = desk(shift);
+    play(g, job => !job.specialRun || readOffer(g, job));
+    const review = g.shiftReview();
+    assert.equal(g.outcome,'success',shift.name);
+    assert.ok(review.profit >= shift.gold, shift.name + ' net ' + review.profit);
+    const delivered = g.deliveries.filter(j => j.status === 'completed');
+    assert.equal(review.profit, delivered.reduce((sum,j) => sum + j.reward + (j.clientTip ?? 0), 0));
+    assert.ok(review.tipsEarned > 0);
+    assert.equal(g.opportunities.length,5);
+    assert.equal(new Set(g.opportunities.map(r => r.name)).size,5);
+    assert.equal(g.opportunities[0].tip, undefined);
+    for(const run of g.opportunities.slice(1)) {
+      const jobs = run.jobs.map(s => g.deliveryById(s.jobId)).filter(Boolean);
+      assert.ok(jobs.filter(j => j.clientTip).length <= 1);
+      const claimed = jobs.filter(j => j.courierId);
+      assert.ok(!claimed.some(j => j.leg === 'single') || claimed.length === 1);
+      for(const spec of run.jobs) assert.ok(spec.closed || spec.jobId);
+    }
+    if (shift.id === 'returns') {
+      for (const job of g.deliveries) {
+        assert.doesNotMatch(job.pickupAddress, / None$/);
+        assert.doesNotMatch(job.dropoffAddress, / None$/);
+      }
+      const record = g.exportRun();
+      assert.deepEqual(replayRun(record,{city}).exportRun(),record);
+      const last = g.opportunities.at(-1);
+      const rewound = rewindRun(g, last.id, city);
+      assert.equal(rewound.opportunities.at(-1).booked,undefined);
+      // Sets overlap. A tip from an earlier set is still pending if its
+      // second handover happens after the point we rewound to.
+      const paid = delivered.filter(j => j.completedAt <= last.at && j.clientTip);
+      assert.equal(rewound.shiftReview().tipsEarned, paid.reduce((sum,j) => sum + j.clientTip, 0));
+      assert.deepEqual(rewound.deliveries.filter(j => j.clientTip).map(j => j.id),paid.map(j => j.id));
+      assert.deepEqual(replayRun(rewound.exportRun(),{city}).exportRun(),rewound.exportRun());
+    }
+  }
 });

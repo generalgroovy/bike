@@ -1,5 +1,7 @@
-import { rewindPuzzle } from './puzzle-rewind.js';
-import { PUZZLES, PUZZLE_RULESET, puzzleBySeed } from './dispatch-puzzles.js';
+import { setupOpportunities, renderOpportunities, reviewOpportunities } from './opportunity-desk.js';
+import { earningsLabel } from './shift-postcard.js';
+import { rewindPuzzle, rewindRun } from './puzzle-rewind.js';
+import { PUZZLES, PUZZLE_RULESET, puzzleBySeed, netEarnings } from './dispatch-puzzles.js';
 import { openPuzzleBook, setupPuzzle, renderPuzzle, reviewPuzzle } from './puzzle-desk.js';
 import { nextUnsent, canAdvance, advanceToEvent } from './desk-advance.js';
 import { BerlinPlaytest, CARGO_FAMILIES, FIXED_STEP, SHIFT_MODES, FULL_CITY_RULESETS, GEOGRAPHIC_RULESET, replayRun } from './game-berlin-playtest.js';
@@ -18,7 +20,9 @@ import { deskFocus } from './desk-focus.js';
 import { RadioDesk } from './radio-desk.js';
 import { renderRiderCards } from './rider-cards.js';
 import { PostcardDesk, renderSetupStamps } from './postcard-desk.js';
-import { renderDailyShift } from './daily-shift.js';
+import { ADVANCED_SHIFTS, advancedByRuleset } from './advanced-shifts.js';
+import { renderAdvancedSetup } from './advanced-setup.js';
+import { renderDailyShift, dailyChallenge } from './daily-shift.js';
 import { ShiftStorage, restoreSelection } from './shift-storage.js';
 import { firstShiftCoach } from './first-shift-coach.js';
 
@@ -30,7 +34,7 @@ const audio = new DeskScore();
 const radioDesk = new RadioDesk();
 const time = seconds => { const n = Math.max(0, Math.ceil(seconds)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
 const text = (selector, value) => { const el = $(selector), next = String(value); if (el.textContent !== next) el.textContent = next; };
-const dialogs = ['#intro', '#puzzle-book', '#help-dialog', '#sound-dialog', '#radio-log-dialog', '#rider-wellbeing-dialog', '#upgrade-dialog', '#review-dialog', '#postcard-dialog'];
+const dialogs = ['#intro', '#advanced-book', '#puzzle-book', '#help-dialog', '#sound-dialog', '#radio-log-dialog', '#rider-wellbeing-dialog', '#upgrade-dialog', '#review-dialog', '#postcard-dialog'];
 let radioWasPaused=true;
 let wellbeingWasPaused=true, wellbeingRiderId=null;
 let game, renderer, city, lastTime = performance.now(), accumulator = 0, lastUI = 0, lastLog = null;
@@ -53,6 +57,7 @@ function begin(mode, seed = createSeed(), startRegion=$('#start-region').value, 
   preparingFresh=false;
   postcards.reset(game);
   setupPuzzle(game);
+  setupOpportunities(game);
   $('#next-puzzle').hidden=true;
   $('#puzzle-strip details').open=false;
   $('#open-puzzles').hidden=!game.fullCity;
@@ -86,6 +91,9 @@ function begin(mode, seed = createSeed(), startRegion=$('#start-region').value, 
   lastLog = restored?game.dispatchLog.at(-1)??null:null;accumulator = 0; lastTime = performance.now(); faulted = false;
   $('#client-negotiation').hidden=!game.refined;$('#refined-help').hidden=!game.refined;
   const url = new URL(location.href);
+  // Resolve short links once. Reloading after midnight retains the same desk.
+  url.searchParams.delete('advanced');
+  url.searchParams.delete('daily');
   url.searchParams.set('seed', seed); url.searchParams.set('mode', mode);
   url.searchParams.set('city',game.fullCity?'berlin':'inner-ring');
   url.searchParams.set('ruleset',game.ruleset);
@@ -131,7 +139,7 @@ function checkSavedShift() {
       ? record.review.completed + ' delivered' : 'In progress');
     $('#resume-saved').hidden = false;
     text('#resume-saved', 'Resume saved shift · ' + location);
-    text('#resume-summary', progress + ' · ' + (record.ruleset === PUZZLE_RULESET ? 'Puzzle · 1 min' : record.mode === 'training' ? '3 min' : '9 min') + ' · paused');
+    text('#resume-summary', progress + ' · ' + (record.ruleset === PUZZLE_RULESET ? 'Puzzle · 1 min' : advancedByRuleset(record.ruleset) ? advancedByRuleset(record.ruleset).name + ' · 5 min' : record.mode === 'training' ? '3 min' : '9 min') + ' · paused');
     $('#resume-summary').hidden = false;
   } else if (state === 'invalid' || state === 'unavailable') {
     $('#resume-note').hidden = false;
@@ -143,7 +151,7 @@ function act(action) {
   if (!game) return false;
   const changed = game.dispatch(action);
   if(changed)text('#advance-status','');
-  if(changed && ['radio','bonus','client-call','prefer'].includes(action.type))broadcastDraft=null;
+  if(changed && ['radio','bonus','client-call','prefer','pass'].includes(action.type))broadcastDraft=null;
   if (changed && sound) {
     audio.ensure();
     if (action.type === 'pause') {audio.cancel();audio.cue(action.paused?'pause':'start');}
@@ -162,6 +170,7 @@ function renderListening(){
 function newCard(d) {
   const card = document.createElement('article');
   card.className = 'job-card'; card.dataset.job = d.id;
+  if (d.specialRun) card.dataset.special = 'true';
   card.style.setProperty('--cargo-color',({document:'#398a9a',fragile:'#947397',grocery:'#739455'})[d.type]);
   card.innerHTML = '<button class="job-select"><span class="job-top"><span class="job-family"></span><strong class="job-fee"></strong></span><span class="job-address"><small>P</small><span class="job-pickup"></span></span><span class="job-address"><small>D</small><span class="job-drop"></span></span><span class="job-meta"><span class="job-distance"></span><span class="job-time"></span></span><span class="job-timing"><strong></strong><span></span></span><span class="job-status"></span></button>';
   $('#work-list').append(card); cards.set(d.id, card);
@@ -185,7 +194,7 @@ function renderQueue() {
     card.dataset.urgent = String(d.deadlineAt - game.elapsed < 25);
     card.dataset.status = d.status; card.dataset.channel = d.channel ?? 'off';
     const story = parcelStory(game,d);
-    const cargoLabel = CARGO_FAMILIES[d.type].name + (game.logistics ? ' · ' + d.weightKg + ' kg' : '');
+    const cargoLabel = (d.specialRun && !claimed ? 'Optional' : CARGO_FAMILIES[d.type].name) + (game.logistics ? ' · ' + d.weightKg + ' kg' : '');
     setWithin(card, '.job-family', d.id.toUpperCase() + ' · ' + cargoLabel);
     setWithin(card, '.job-fee', `€${d.reward}`);
     setWithin(card, '.job-pickup', d.pickupAddress); setWithin(card, '.job-drop', d.dropoffAddress);
@@ -398,6 +407,8 @@ function renderSelection() {
     const name = {open:'Broadcast OPEN to all riders',local:'Broadcast LOCAL to nearby riders',priority:'Broadcast PRIORITY for more attention'}[channel];
     button.setAttribute('aria-label', `${action}: ${name} · ${slots}${live?' · on air':''}${hint ? '. Estimate ' + hint.replace(' +', ', time to spare ') : ''}`);
   }
+  $('#pass-offer').hidden = !d.specialRun || !waiting;
+  if (d.specialRun && waiting) text('#pass-offer', d.bonusPaid ? 'Pass · €5 bonus stays spent' : 'Pass · no reputation lost');
   $('#withdraw').hidden = !d.called || d.status !== 'waiting';
   $('#bonus').disabled = game.gameOver || d.status !== 'waiting' || d.sweetened || game.cash < 5;
   text('#bonus', d.sweetened ? '€5 courier bonus paid' : 'Offer €5 courier bonus');
@@ -591,7 +602,7 @@ function showReview() {
   text('#result-title', success ? 'Delivery target reached' : teamLeft?'All riders left':review.outcome === 'collapse' ? 'Reputation exhausted' : 'Delivery target missed');
   text('#result-description', `${review.completed} of ${review.target} target deliveries. ${success ? 'Reputation stayed above zero.' : teamLeft?`Every rider signed off after waiting too long without work. The shift ends here with ${review.unserved} ${review.unserved===1?'offer':'offers'} left unserved. A new shift brings the full team back.`:'Retry this shift repeats the same opening conditions.'}`);
   const stats = $('#result-stats'); stats.replaceChildren();
-  const results=[[review.completed, 'Delivered'], [review.failed, 'Missed deadlines'], ...(teamLeft?[[review.unserved,'Unserved offers']]:[]), [`€${review.profit}`, 'Net earned']];
+  const results=[[review.completed, 'Delivered'], [review.failed, 'Missed deadlines'], ...(teamLeft?[[review.unserved,'Unserved offers']]:[]), [earningsLabel(review.profit), 'Net earned']];
   for (const [value, label] of results) {
     const box = document.createElement('div'), strong = document.createElement('strong'), small = document.createElement('small');
     strong.textContent = value; small.textContent = label; box.append(strong, small); stats.append(box);
@@ -606,15 +617,16 @@ function showReview() {
     const descriptions = { pass: `${entry.deliveryId?.toUpperCase()} passed unclaimed`, claim: `${entry.rider} took ${entry.deliveryId?.toUpperCase()}`, complete: `${entry.rider} delivered ${entry.deliveryId?.toUpperCase()}`, fail: `${entry.deliveryId?.toUpperCase()} missed · ${entry.kind?.replaceAll('-', ' ')}`, 'event-start': `Roadworks on ${entry.place}`, 'event-end': `${entry.place} cleared`, upgrade: entry.upgrade, 'rider-restless':`${entry.rider} grew restless`, 'rider-warning':`${entry.rider} warned they would leave after ${Math.ceil(entry.leaveIn??20)} more seconds waiting`, 'rider-recovered':`${entry.rider} recovered satisfaction through ${entry.reason==='completed'?'delivery':'accepted work'}`, 'rider-left':`${entry.rider} finished for today` };
     li.textContent = `${time(entry.at)} — ${descriptions[entry.action]}`; timeline.append(li);
   }
-  if(game.puzzle)reviewPuzzle(game,review,id=>{
-    const restored=rewindPuzzle(game,id,city);
+  function resumeBranch(restored) {
     if(!restored)return;
     begin(restored.mode,restored.seed,restored.startRegion,restored);
-    text('#advance-status','Rewound · '+restored.deliveryById(id).story.title);
+    text('#advance-status','Rewound · '+restored.deliveryById(restored.selectedDeliveryId).story.title);
     $('#contract-title').focus({preventScroll:true});
-    if(innerWidth<=850)scrollDeskTarget($('#contract-title'));
+    if(innerWidth<=850)scrollDeskTarget(game.puzzle ? $('#contract-title') : $('#work-title'));
     saveShift();
-  });
+  }
+  if(game.puzzle)reviewPuzzle(game,review,id=>resumeBranch(rewindPuzzle(game,id,city)));
+  if(game.opportunities)reviewOpportunities(game,id=>resumeBranch(rewindRun(game,id,city)));
   $('#review-dialog').showModal();
 }
 
@@ -639,12 +651,14 @@ function render() {
   const scaleMeters=[50,100,200,500,1000,2000,5000].findLast(n=>n/metersPerPixel<=100)??50;
   text('#map-scale-label',scaleMeters>=1000?`${scaleMeters/1000} km`:`${scaleMeters} m`);
   $('#map-scale-bar').style.width=`${scaleMeters/metersPerPixel}px`;
+  renderOpportunities(game,select);
   if(game.puzzle)renderPuzzle(game);
+  else if (game.advanced) text('#delivery-target', earningsLabel(netEarnings(game)) + ' / €' + game.advanced.goal + ' net');
   else text('#delivery-target', `${game.completed} / ${game.config.target} delivered`);
   text('#clock', time(end - game.elapsed)); $('#shift-progress').max = end; $('#shift-progress').value = game.elapsed;
   text('#pause', game.gameOver ? 'Shift finished' : game.paused ? game.tick === 0 ? 'Start shift' : 'Resume' : 'Pause');
   $('#pause').disabled = game.gameOver; text('#speed', `${game.speed}×`); $('#speed').disabled = game.gameOver;
-  text('#seed-label', game.puzzle ? game.puzzle.name+' · 1 minute' : game.mode === 'training' ? '3-minute first shift' : '9-minute full shift');
+  text('#seed-label', game.puzzle ? game.puzzle.name+' · 1 minute' : game.advanced ? game.advanced.name+' · 5 minutes' : game.mode === 'training' ? '3-minute first shift' : '9-minute full shift');
   text('#session-identity', `Shift ${game.seed} · ${game.ruleset}`);
   const introductoryNotice = game.notice === 'Choose a contract. Put it on the radio. Let a courier decide.';
   text('#notice', !introductoryNotice && game.elapsed <= game.noticeUntil ? game.notice : '');
@@ -708,16 +722,18 @@ function frame(now) {
     if (!document.hidden && !$('#postcard-dialog').open) {
       if ($('#intro').open && game.fullCity && dailyMinute !== Math.floor(Date.now() / 60000)) updateDaily();
       accumulator += delta;
-      const before = game.deliveries.length;
       while (accumulator >= FIXED_STEP) {
+        const before = game.deliveries.length;
         game.update(FIXED_STEP); accumulator -= FIXED_STEP;
-        // A scheduled puzzle offer is a decision point, even when the
-        // player chose continuous play. Preserve any open draft.
-        if (game.puzzle && game.deliveries.length > before) {
-          const job = game.deliveries[before];
+        // Stop once per group of simultaneous offers. Keep any open draft.
+        const job = game.deliveries[before];
+        if (job && (game.puzzle || job.specialRun) && !game.gameOver) {
           accumulator = 0;
           game.dispatch({type:'pause',paused:true});
-          if (!broadcastDraft) select(job.id, true);
+          if (!broadcastDraft) {
+            select(job.id, true);
+            if (job.specialRun) revealSpecials();
+          }
           text('#advance-status', 'Paused · ' + job.story.title + ' arrived');
           saveShift();
           break;
@@ -748,6 +764,10 @@ function showNextUnsent() {
   }
 }
 $('#next-unsent').addEventListener('click',showNextUnsent);
+function revealSpecials() {
+  if (innerWidth <= 850) scrollDeskTarget($('#work-title'));
+  else $('.work-panel').scrollTop = 0;
+}
 $('#advance').addEventListener('click', () => {
   if (broadcastDraft || document.hidden || document.querySelector('dialog[open]')) return;
   const result = advanceToEvent(game);
@@ -756,7 +776,8 @@ $('#advance').addEventListener('click', () => {
   audio.cancel();liveFrom=game.elapsed;
   if (result.newJob) {
     select(result.newJob, true);
-    if(innerWidth>850) {
+    if (game.deliveryById(result.newJob).specialRun) revealSpecials();
+    else if(innerWidth>850) {
       cards.get(result.newJob)?.querySelector('.job-select').focus({preventScroll:true});
       cards.get(result.newJob)?.scrollIntoView({block:'nearest',behavior:'instant'});
     } else {
@@ -779,6 +800,12 @@ $('#advance').addEventListener('click', () => {
 $('#next-job').addEventListener('click', () => {
   const next = nextUnsent(game) ?? game.activeDeliveries().find(d => d.status === 'waiting') ?? game.activeDeliveries()[0];
   if (next) select(next.id);
+});
+$('#pass-offer').addEventListener('click', () => {
+  if (!act({ type:'pass', jobId:game.selectedDeliveryId })) return;
+  const next = nextUnsent(game);
+  if (next) select(next.id, true);
+  revealSpecials();
 });
 $('#withdraw').addEventListener('click', () => act({ type: 'radio', jobId: game.selectedDeliveryId, channel: 'off' }));
 $('#bonus').addEventListener('click', () => act({ type: 'bonus', jobId: game.selectedDeliveryId }));
@@ -823,9 +850,11 @@ document.addEventListener('keydown', event => {
 });
 function updateDaily() {
   if (!game.fullCity) return;
-  dailyMinute = Math.floor(Date.now() / 60000);
+  const now = new Date(), album = postcards.readCollection();
+  dailyMinute = Math.floor(now.getTime() / 60000);
+  renderAdvancedSetup(city.regions, album, startRide, now);
   try {
-    daily = renderDailyShift($('#daily-shift'), city.regions, postcards.readCollection());
+    daily = renderDailyShift($('#daily-shift'), city.regions, album, now);
   } catch (error) {
     // Missing time zone data must leave custom shifts and saved games playable.
     daily = null;
@@ -835,17 +864,25 @@ function updateDaily() {
 }
 
 function updateSetupBrief() {
-  const shared = !preparingFresh && game.puzzle;
+  const shared = !preparingFresh && (game.puzzle || game.advanced);
   $('#regular-shift').hidden=!shared;
   $('#start-region-field').hidden=!game.fullCity||Boolean(shared);
   $('#length-field').hidden=$('#setup-stamps').hidden=Boolean(shared);
   text('#setup-title',shared ? shared.name : 'Choose your shift');
-  text('.setup-intro',shared ? shared.area+' · '+shared.brief+' Unclaimed offers cost no reputation. Bonuses are nonrefundable.' : 'You make the radio calls. Three couriers decide which jobs to take.');
+  if (shared && game.advanced) {
+    $('#locality-note').hidden = true;
+    const area = city.regions.find(region => region.id === game.startRegion).name;
+    text('.setup-intro', area + ' · ' + shared.brief + ' Net is delivered fees minus bonuses. Gold at €' + shared.gold + '.');
+    text('#prepare-shift', `Play 5 minutes · €${shared.goal} net ↗`);
+    return;
+  }
   if (shared) {
     $('#locality-note').hidden=true;
+    text('.setup-intro',shared.area+' · '+shared.brief+' Unclaimed offers cost no reputation. Bonuses are nonrefundable.');
     text('#prepare-shift',`Play puzzle · €${shared.goal} net in 60s ↗`);
     return;
   }
+  text('.setup-intro','You make the radio calls. Three couriers decide which jobs to take.');
   const targets=preparingFresh?(game.fullCity?[6,26]:[5,24]):game.capacityDemand?[6,26]:game.logistics?[4,18]:[5,24];
   $('#shift-length').options[0].textContent=`3 minutes · ${targets[0]} deliveries`;
   $('#shift-length').options[1].textContent=`9 minutes · ${targets[1]} deliveries`;
@@ -897,7 +934,7 @@ function prepareShift() {
   saveEnabled=true;
   if(reuse){
     $('#intro').close();accumulator=0;lastTime=performance.now();
-    if(game.puzzle && innerWidth<=850)scrollDeskTarget($('#work-title'));
+    if((game.puzzle || game.advanced) && innerWidth<=850)scrollDeskTarget($('#work-title'));
   }
   else {
     const seed=preserve?game.seed:createSeed();
@@ -933,16 +970,17 @@ $('#close-puzzles').addEventListener('click',()=>$('#puzzle-book').close());
 $('#next-puzzle').addEventListener('click',()=>startPuzzle(PUZZLES[PUZZLES.indexOf(game.puzzle)+1]));
 $('#regular-shift').addEventListener('click',()=>{preparingFresh=true;updateSetupBrief();});
 $('#prepare-shift').addEventListener('click', () => requestStart(prepareShift));
-$('#daily-shift').addEventListener('click', () => {
-  if (!daily) return;
-  const ride = daily;
+$('#daily-shift').addEventListener('click', () => startRide(daily));
+function startRide(ride) {
+  if (!ride) return;
   requestStart(() => {
     saveEnabled = true;
     begin(ride.mode, ride.seed, ride.district, null, ride.ruleset);
+    if(game.advanced && innerWidth<=850)scrollDeskTarget($('#work-title'));
     saveShift();
     if (sound) { audio.ensure(); audio.cue('start'); }
   });
-});
+}
 $('#help').addEventListener('click', () => { helpWasPaused = game.paused; act({ type: 'pause', paused: true }); $('#help-dialog').showModal(); });
 function closeHelp() { $('#help-dialog').close(); act({ type: 'pause', paused: helpWasPaused }); }
 $('#close-help').addEventListener('click', closeHelp);
@@ -1163,7 +1201,18 @@ try {
   const ruleset=(inner?['berlin-dispatch-v2',GEOGRAPHIC_RULESET]:FULL_CITY_RULESETS).includes(requestedRuleset)?requestedRuleset:undefined;
   const puzzle=!inner && (PUZZLES.find(p=>p.id===params.get('puzzle')) ??
     (ruleset===PUZZLE_RULESET && puzzleBySeed(params.get('seed'))));
+  const advanced = !inner && ADVANCED_SHIFTS.find(shift => shift.id === params.get('advanced'));
+  const profile = advancedByRuleset(ruleset);
+  let today;
+  if (!inner && params.get('daily') === 'challenge') {
+    try { today = dailyChallenge(city.regions); }
+    catch (error) { console.warn('Daily challenge unavailable', error); }
+  }
+  const ride = today || advanced;
   if(puzzle)begin('training',puzzle.seed,puzzle.district,null,PUZZLE_RULESET);
+  else if (ride) begin(ride.mode, ride.seed, ride.district, null, ride.ruleset);
+  else if (profile) begin(profile.mode, params.get('seed') || profile.seed,
+    $('#start-region').value === 'citywide' ? profile.district : $('#start-region').value, null, profile.ruleset);
   else begin($('#shift-length').value,params.get('seed') || createSeed(),undefined,null,ruleset===PUZZLE_RULESET?undefined:ruleset);
   $('.setup-bike').replaceChildren(createBikeIconElement('cargo'));
   checkSavedShift();

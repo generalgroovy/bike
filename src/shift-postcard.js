@@ -1,6 +1,7 @@
 // The postcard reads the shift; it never awards money, changes rider choices,
 // consumes random numbers or adds fields to legacy replay records.
 import { netEarnings, PUZZLE_RULESET, puzzleBySeed } from './dispatch-puzzles.js';
+import { advancedByRuleset } from './advanced-shifts.js';
 import { FULL_CITY_RULESETS, GEOGRAPHIC_RULESET } from './game-berlin-playtest.js';
 
 export const POSTCARD_STORAGE_KEY = 'send-it:postcards:v1';
@@ -12,6 +13,7 @@ const number = value => Number.isFinite(value) ? value : 0;
 const list = value => Array.isArray(value) ? value : [];
 const string = (value, fallback = '') => typeof value === 'string' ? value : fallback;
 const identity = card => JSON.stringify([card.city, card.ruleset, card.seed, card.mode, card.district]);
+export const earningsLabel = profit => `${profit < 0 ? '−' : ''}€${Math.abs(profit)}`;
 
 function riderLine(rider, completed, missed, ended) {
   const name = rider.name;
@@ -59,13 +61,15 @@ export function postcardFor(game = {}) {
   });
   const flow = count(game.bestChain), flowTarget = mode === 'training' ? 3 : 6;
   const served = riders.filter(rider => rider.completed > 0).length;
-  const puzzle = game.puzzle;
+  const { puzzle, advanced } = game;
+  const contract = puzzle ?? advanced;
+  const teamTarget = puzzle?.riders ?? riders.length;
   const net = count(netEarnings(game));
-  const stamps = puzzle ? [
-    { id: 'net', label: 'Goal', detail: `Earn €${puzzle.goal} after bonuses and concessions.`, value: net, target: puzzle.goal, earned: net >= puzzle.goal },
-    { id: 'gold', label: 'Gold', detail: `Find a route worth €${puzzle.gold} net.`, value: net, target: puzzle.gold, earned: net >= puzzle.gold },
-    { id: 'team', label: puzzle.riders === 1 ? 'First trip' : 'Whole crew', detail: puzzle.riders === 1 ? 'Finish a delivery with the cargo bike.' : 'Every rider completes a delivery.',
-      value: served, target: puzzle.riders, earned: served >= puzzle.riders }
+  const stamps = contract ? [
+    { id: 'net', label: 'Goal', detail: `Earn €${contract.goal} after bonuses and concessions.`, value: net, target: contract.goal, earned: net >= contract.goal },
+    { id: 'gold', label: 'Gold', detail: `Reach €${contract.gold} net in one attempt.`, value: net, target: contract.gold, earned: net >= contract.gold },
+    { id: 'team', label: teamTarget === 1 ? 'First trip' : 'Whole crew', detail: teamTarget === 1 ? 'Finish a delivery with the cargo bike.' : 'Every rider completes a delivery.',
+      value: served, target: teamTarget, earned: teamTarget > 0 && served >= teamTarget }
   ] : [
     { id: 'deliveries', label: 'Target met', detail: `Complete ${target} deliveries in this shift.`, value: completed, target, earned: target > 0 && completed >= target },
     { id: 'flow', label: 'In the flow', detail: `${flowTarget} consecutive deliveries without a miss.`, value: flow, target: flowTarget, earned: flow >= flowTarget },
@@ -79,15 +83,17 @@ export function postcardFor(game = {}) {
   const late = misses.filter(job => job.failureKind === 'claimed-late').length;
   let nextTry = 'Replay this shift and try a different radio choice. The riders still decide.';
   if (departed) nextTry = `Watch ${string(departed.name, 'the waiting rider')} between tours. Offer fitting work before patience runs out; an invitation helps only if they accept.`;
-  else if (failed && uncalled >= Math.max(untaken, late) && uncalled > 0) nextTry = 'Bring fitting work onto the radio earlier. A job left off-air still has a deadline.';
+  else if (failed && uncalled >= Math.max(untaken, late) && uncalled > 0) nextTry = 'Check regular jobs first when a radio slot opens. Their deadlines keep running off-air.';
   else if (failed && untaken >= late && untaken > 0) nextTry = 'Compare fit before broadcasting. Withdraw calls with no feasible taker to free radio space.';
   else if (failed && late > 0) nextTry = 'Leave a larger finish buffer. An extra job can delay both stops on a rider’s tour.';
-  else if (waiting) nextTry = `Find a fitting offer for ${waiting.name}. A personal invitation adds interest; it never reserves the job.`;
+  else if (advanced && !stamps[1].earned) nextTry = advanced.hint;
+  else if (waiting) nextTry = `Find a fitting offer for ${waiting.name}. A personal invitation adds interest. The rider still decides.`;
   else if (!stamps[1].earned) nextTry = `Aim for ${flowTarget} deliveries in a row. Protect the finish buffer before adding another call.`;
   else if (!stamps[0].earned) nextTry = `Aim for ${target} deliveries. Look for jobs a busy rider can fit along the way.`;
   else if (outcome === 'success') nextTry = 'All three stamps earned. Replay the same shift and see whether you can keep them with fewer bonuses.';
   if (puzzle) nextTry = outcome === 'success' ? puzzle.ending : puzzle.hint;
   const headline = puzzle ? `${puzzle.name} · ${outcome === 'success' ? 'Solved!' : '€' + puzzle.goal + ' goal'}`
+    : advanced ? `${advanced.name} · ${outcome === 'success' && stamps[1].earned ? 'Gold!' : '€' + advanced.goal + ' goal'}`
     : outcome === 'success' ? 'You kept Berlin moving.'
     : outcome === 'team-left' ? 'The team called it a day.'
     : outcome === 'collapse' ? 'A rough shift. A story to learn from.'
@@ -119,7 +125,8 @@ export function challengeURLForPostcard(card, baseURL) {
 export function challengeText(game) {
   const card = postcardFor(game);
   const earned = card.stamps.filter(stamp => stamp.earned).length;
-  if (game.puzzle) return `Send It · ${game.puzzle.name} · €${card.profit} net · ${earned}/3 stamps. Can you beat my score?`;
+  if (game.advanced) return `Send It · ${game.advanced.name} · ${card.locality} · ${earningsLabel(card.profit)} net · ${earned}/3 stamps. Shift ${card.seed}.`;
+  if (game.puzzle) return `Send It · ${game.puzzle.name} · ${earningsLabel(card.profit)} net · ${earned}/3 stamps. Can you beat my score?`;
   return `Send It · ${card.locality} · ${card.completed}/${card.target} delivered · ${earned}/3 stamps. Same streets, your calls. Riders choose. Shift ${card.seed}.`;
 }
 
@@ -137,7 +144,9 @@ function savedCard(value) {
       || !Array.isArray(value.riders) || value.riders.length > 12) return null;
   const puzzle = value.ruleset === PUZZLE_RULESET;
   if (puzzle && (value.mode !== 'training' || puzzleBySeed(value.seed)?.district !== value.district)) return null;
-  const expected = puzzle ? ['net', 'gold', 'team'] : ['deliveries', 'flow', 'team'];
+  const advanced = advancedByRuleset(value.ruleset);
+  if (advanced && (value.mode !== advanced.mode || value.district === 'citywide')) return null;
+  const expected = puzzle || advanced ? ['net', 'gold', 'team'] : ['deliveries', 'flow', 'team'];
   const stamps = [];
   for (let index = 0; index < expected.length; index++) {
     const stamp = value.stamps[index];
@@ -152,6 +161,15 @@ function savedCard(value) {
         || !/^#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i.test(rider.color) || !boundedText(rider.line, 240)
         || !Number.isInteger(rider.completed) || rider.completed < 0 || rider.completed > 10000) return null;
     riders.push({ id: rider.id, name: rider.name, color: rider.color, completed: rider.completed, line: rider.line });
+  }
+  if (advanced) {
+    // Both thresholds use this run's net. A damaged postcard must not put
+    // a fictitious stamp or winning score ahead of the next real attempt.
+    const [goal, gold, team] = stamps;
+    if (goal.target !== advanced.goal || gold.target !== advanced.gold ||
+        goal.value !== count(value.profit) || gold.value !== goal.value ||
+        team.target !== riders.length || team.value !== riders.filter(r => r.completed > 0).length ||
+        (value.outcome === 'success' && !goal.earned)) return null;
   }
   const card = { locality: value.locality, city: value.city, district: value.district, seed: value.seed, mode: value.mode,
     ruleset: value.ruleset, completed: value.completed, target: value.target, failed: value.failed,
@@ -172,7 +190,14 @@ export function normalizePostcardCollection(value) {
   return records;
 }
 
-const rank = card => card.ruleset === PUZZLE_RULESET ? [card.profit, card.stamps.filter(stamp => stamp.earned).length, -card.failed] : [card.outcome === 'success' ? 1 : 0, card.stamps.filter(stamp => stamp.earned).length, card.completed, -card.failed, card.profit];
+function rank(card) {
+  const won = card.outcome === 'success' ? 1 : 0;
+  const stamps = card.stamps.filter(stamp => stamp.earned).length;
+  if (card.ruleset === PUZZLE_RULESET) return [card.profit, stamps, -card.failed];
+  // Keep the winning run even if a richer attempt exhausted reputation.
+  if (advancedByRuleset(card.ruleset)) return [won, card.profit, stamps, card.completed, -card.failed];
+  return [won, stamps, card.completed, -card.failed, card.profit];
+}
 const better = (a, b) => { const left = rank(a), right = rank(b); for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return left[i] > right[i]; return true; };
 
 /** Keep one actual best attempt per challenge; never combine incompatible runs. */

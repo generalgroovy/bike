@@ -1,7 +1,7 @@
 // A self-contained keepsake, drawn from facts already present in the shift.
 // Street geometry is a backdrop; only completed pickup/delivery points are
 // marked. The card never reconstructs or invents a courier's traveled route.
-const INK = '#193b35', PAPER = '#f4eddb', RED = '#ad422e', GOLD = '#b18a39';
+const INK = '#193b35', PAPER = '#f4eddb', RED = '#ad422e', GOLD = '#855e1a';
 const MAP = Object.freeze({ x: 40, y: 128, width: 514, height: 292 });
 const validPoint = point => point && Number.isFinite(point.x) && Number.isFinite(point.y);
 const number = value => Number.isFinite(value) ? value : 0;
@@ -145,8 +145,11 @@ function mapArt(game, postcard) {
 }
 
 function stampArt(stamp, index) {
-  const x = 583 + index * 112, y = 303, ink = stamp.earned ? [RED, INK, GOLD][index] : '#8b8b78';
+  const x = 583 + index * 112, y = 303;
+  const ink = !stamp.earned ? '#69695e' : stamp.id === 'gold' ? GOLD : index === 0 ? RED : INK;
   const rotate = [-3, 2, -2][index];
+  // Monetary stamps print the threshold. Actual net appears once above them.
+  const score = stamp.id === 'net' || stamp.id === 'gold' ? `€${number(stamp.target)}` : `${number(stamp.value)} / ${number(stamp.target)}`;
   const mark = stamp.earned ? '<path d="m-8 0 5 5 11-12" fill="none" stroke="currentColor" stroke-width="3"/>'
     : '<circle cx="0" cy="0" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/>';
   return `<g data-stamp="${xml(stamp.id)}" data-earned="${Boolean(stamp.earned)}" transform="rotate(${rotate} ${x + 48} ${y + 51})">
@@ -154,7 +157,7 @@ function stampArt(stamp, index) {
   <rect x="${x + 5}" y="${y + 5}" width="88" height="95" rx="1" fill="none" stroke="${ink}" opacity=".5"/>
   <g transform="translate(${x + 49} ${y + 24})" color="${ink}">${mark}</g>
   ${wrapped(stamp.label, x + 49, y + 49, 15, 2, { size: 12, weight: 700, anchor: 'middle', fill: ink, leading: 15 })}
-  ${label(`${number(stamp.value)} / ${number(stamp.target)}`, x + 49, y + 88, { size: 12, weight: 700, anchor: 'middle', fill: ink })}</g>`;
+  ${label(score, x + 49, y + 88, { size: 12, weight: 700, anchor: 'middle', fill: ink })}</g>`;
 }
 
 /** Return a standalone 960×640 SVG. It reads model facts but makes no changes. */
@@ -164,8 +167,15 @@ export function renderPostcardSVG(game, postcard) {
   const inner = card.city === 'inner-ring';
   const attribution = inner ? '© OpenStreetMap · Berlin Open Data' : 'Map: Berlin Open Data · dl-de-zero-2.0';
   const outcome = card.outcome === 'success' ? 'TARGET REACHED' : card.outcome ? 'SHIFT FILED' : 'SHIFT IN PROGRESS';
-  const description = `${textValue(card.locality ?? 'Berlin', 100)} shift ${textValue(card.seed ?? game.seed, 256)}. ${number(card.completed)} of ${number(card.target)} deliveries; ${number(card.failed)} missed deadlines; net earned €${number(card.profit)}. ` +
-    stamps.map(stamp => `${stamp.label}: ${number(stamp.value)} of ${number(stamp.target)}, ${stamp.earned ? 'earned' : 'not earned'}.`).join(' ') + ' ' +
+  const minutes = game.puzzle ? 1 : game.advanced ? 5 : card.mode === 'standard' ? 9 : 3;
+  const delivered = game.advanced ? `${number(card.completed)}` : `${number(card.completed)} / ${number(card.target)}`;
+  const description = `${textValue(card.locality ?? 'Berlin', 100)} shift ${textValue(card.seed ?? game.seed, 256)}. ` +
+    (game.advanced ? `${game.advanced.name}, €${game.advanced.goal} net goal. ${number(card.completed)} deliveries. ${number(card.failed)} missed deadlines. Net earned €${number(card.profit)}. `
+      : `${number(card.completed)} of ${number(card.target)} deliveries; ${number(card.failed)} missed deadlines; net earned €${number(card.profit)}. `) +
+    stamps.map(stamp => {
+      const progress = stamp.id === 'net' || stamp.id === 'gold' ? `€${number(stamp.target)}` : `${number(stamp.value)} of ${number(stamp.target)}`;
+      return `${stamp.label} · ${progress}, ${stamp.earned ? 'earned' : 'not earned'}.`;
+    }).join(' ') + ' ' +
     riders.map(rider => `${textValue(rider.name, 60)}: ${textValue(rider.line, 240)}`).join(' ') + ' Map shows real street segments and completed pickup and delivery points, not a record of traveled routes. ' +
     (inner ? 'Map sources: © OpenStreetMap contributors, ODbL 1.0; Berlin Open Data, dl-de-zero-2.0.' : 'Map source: Berlin Open Data, dl-de-zero-2.0.');
   const riderArt = riders.map((rider, i) => {
@@ -194,7 +204,7 @@ export function renderPostcardSVG(game, postcard) {
   ${mapArt(game, card)}
   ${label(outcome, 585, 145, { size: 10, weight: 700, tracking: 1.7, fill: RED })}
   ${wrapped(card.headline ?? 'A day on two wheels.', 583, 178, 25, 2, { size: 24, family: 'Georgia, serif', leading: 27 })}
-  ${label(`${number(card.completed)} / ${number(card.target)}`, 585, 255, { size: 30, weight: 700 })}
+  ${label(delivered, 585, 255, { size: 30, weight: 700 })}
   ${label(game.puzzle ? 'OF OFFERS' : 'DELIVERED', 585, 275, { size: 9, weight: 700, tracking: 1 })}
   ${label(number(card.failed), 722, 255, { size: 30, weight: 700 })}
   ${label('MISSED', 722, 275, { size: 9, weight: 700, tracking: 1 })}
@@ -206,6 +216,6 @@ export function renderPostcardSVG(game, postcard) {
   ${riderArt}
   <path d="M40 586H920" stroke="${INK}" stroke-width="1"/>
   ${label(`SHIFT ${seed}`, 40, 606, { size: 10, weight: 700, tracking: .4 })}
-  ${label(`${game.puzzle ? '1 MIN' : card.mode === 'standard' ? '9 MIN' : '3 MIN'} · ${short(card.ruleset, 26)}`, 920, 606, { size: 10, anchor: 'end' })}
+  ${label(`${minutes} MIN · ${short(card.ruleset, 26)}`, 920, 606, { size: 10, anchor: 'end' })}
   </svg>`;
 }

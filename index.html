@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="src/postcard-desk.css">
   <link rel="stylesheet" href="src/shift-debrief.css">
   <link rel="stylesheet" href="src/puzzle-desk.css">
+  <link rel="stylesheet" href="src/advanced-setup.css">
+  <link rel="stylesheet" href="src/opportunity-desk.css">
 </head>
 <body>
   <div class="desk-toolbar">
@@ -47,6 +49,12 @@
           <p id="puzzle-brief"></p><p id="puzzle-hint"></p>
           <p>Net is delivery fees minus bonuses. Your €10 starting budget doesn’t count. Bonuses are never refunded. New jobs pause the clock. Skip to event also pauses on rider replies.</p>
         </details>
+      </section>
+      <section id="special-board" aria-labelledby="special-title" hidden>
+        <span id="special-tag"></span><strong id="special-title"></strong>
+        <p id="special-summary"></p>
+        <div id="special-choices"></div>
+        <p id="special-tip">Unclaimed offers cost no reputation. Bonuses stay spent.</p>
       </section>
       <span id="advance-status" role="status"></span>
       <p class="queue-explainer sr-only" id="queue-summary">Select a job to see its route and make an offer.</p>
@@ -96,6 +104,7 @@
           <div class="radio-choices" aria-label="Selected contract radio"><button data-radio="open" aria-describedby="radio-effect"><strong>All riders</strong><small>1 slot</small><span class="signal-fit" hidden></span></button><button data-radio="local" aria-describedby="radio-effect"><strong>Nearby</strong><small>1 slot</small><span class="signal-fit" hidden></span></button><button data-radio="priority" aria-describedby="radio-effect"><strong>Priority</strong><small>2 slots</small><span class="signal-fit" hidden></span></button></div>
           <div id="broadcast-preview" class="broadcast-preview" hidden><small id="forecast-state">PREVIEW · NOT SENT</small><strong id="forecast-rider"></strong><span id="forecast-detail"></span><div id="forecast-consequences" class="decision-receipt" hidden><p class="appeal-reasons"></p><dl class="consequence-metrics"><div><dt>Deadline buffer</dt><dd data-impact="margin"></dd></div><div><dt>Endurance · now → tour end</dt><dd data-impact="endurance"></dd></div><div><dt>Load · now → peak</dt><dd data-impact="load"></dd></div><div><dt data-impact-label="tour">Tour time change</dt><dd data-impact="tour"></dd></div></dl><p class="commitment-impact"></p><details id="forecast-route" class="route-trail"><summary>Estimated stop order <span class="stop-count"></span></summary><ol class="itinerary-stops"></ol></details></div><small id="forecast-confirm" role="status">Click the same option again to broadcast.</small><div class="forecast-tools"><button id="show-tour" class="text-button" hidden>Show tour ↗︎</button><button id="cancel-preview" class="text-button">Cancel preview</button></div></div>
           <span id="radio-effect" class="radio-effect"></span>
+          <button id="pass-offer" class="text-button" hidden>Pass this optional job</button>
           <button id="withdraw" class="text-button" hidden>Withdraw this call</button>
           <details id="offer-options" class="offer-options"><summary><span>Tailor offer</span><small id="offer-adjustments">Invite · bonus · time</small></summary>
             <div id="adjustment-estimates" hidden>
@@ -124,6 +133,7 @@
     <div id="puzzle-choices"></div>
     <button id="close-puzzles" class="text-button">Back to shifts</button>
   </dialog>
+  <dialog id="advanced-book" aria-labelledby="advanced-title"></dialog>
   <dialog id="intro" class="welcome" aria-labelledby="setup-title">
     <header class="setup-heading">
       <div><span class="eyebrow">SEND IT · BERLIN</span><h2 id="setup-title">Choose your shift</h2></div>
@@ -139,12 +149,15 @@
     <div id="setup-stamps" class="setup-stamps" aria-label="Optional shift achievements"></div>
     <p class="fine-print setup-note">Clock stays paused until you press Start shift.</p>
     <button id="prepare-shift" class="primary" data-start="training">Open the 3-minute desk ↗</button>
-    <button id="daily-shift" hidden>
-      <svg aria-hidden="true" focusable="false"><path fill-rule="evenodd" vector-effect="non-scaling-stroke"/></svg>
-      <span><small></small><strong></strong><span class="daily-best"></span></span>
-      <span class="daily-arrow" aria-hidden="true">↗</span>
-    </button>
-    <button id="open-puzzles" hidden><span>Dispatch puzzles</span><small>3 × 60s</small><span aria-hidden="true">↗︎</span></button>
+    <div id="shift-extras">
+      <button id="daily-shift" hidden>
+        <svg aria-hidden="true" focusable="false"><path fill-rule="evenodd" vector-effect="non-scaling-stroke"/></svg>
+        <span><small></small><strong></strong><span class="daily-best"></span></span>
+        <span class="daily-arrow" aria-hidden="true">↗</span>
+      </button>
+      <button id="open-puzzles" hidden><span>Dispatch puzzles</span><small>3 × 60s</small><span aria-hidden="true">↗︎</span></button>
+      <div id="advanced-setup" hidden></div>
+    </div>
     <button id="regular-shift" hidden class="text-button">Choose a regular shift</button>
     <button id="continue-shift" class="text-button" hidden>Back to my current shift</button>
   </dialog>
@@ -159,6 +172,8 @@
   </dialog>
   <dialog id="help-dialog">
     <h2>How to play</h2>
+    <p id="advanced-objective" hidden></p>
+    <p id="special-help" hidden><strong>Optional jobs</strong> appear together in purple. Look ahead at the next fee, bike load and pickup. A return trip starts where the outward trip ends. Select a row to compare its route. Use Skip to event to wait for the next arrival. You can pass an optional job without losing reputation until a rider accepts. Paid bonuses stay spent.</p>
     <p id="puzzle-objective" hidden><strong>Reach the net goal.</strong> Earn fees within 60 seconds. Bonuses reduce your net immediately. Unclaimed offers expire without a reputation penalty or bonus refund. An accepted trip can still miss its deadline. New puzzle offers pause the clock automatically. Rewind from the results to try a different plan.</p>
     <details id="coach-panel" open><summary>First shift guide</summary><div id="coach" role="status"></div></details>
     <p id="city-summary" class="fine-print"></p><span id="scope-eyebrow" class="sr-only"></span>
@@ -173,10 +188,10 @@
     <p id="logistics-help">The radio shows the likely rider and estimated time to spare for each signal. Tailor offer compares the bonus and extra time separately. Open Tailor offer for personal invitations, bonuses and deadline negotiations. A personal invitation increases one rider's interest without reserving the job. Light road bikes, versatile city bikes and roomy cargo bikes suit different parcels. Weight uses carrying capacity and drains endurance. A rider can choose a second job when both deadlines and their load fit, collecting along the way or after current work. A later delivery window allows collection now, but handover waits until the client opens.</p>
     <p id="wellbeing-help">Riders also need worthwhile work. Their cards show satisfaction and time since their last tour. Long waits use up each rider's patience, then reduce satisfaction. Below 25 starts a departure warning, giving you time to offer suitable work before they finish for the day. Invitations and bonuses improve an offer; the rider must still choose it. Riding, delivery windows, rest breaks and pauses do not count as being left without work. Tap the satisfaction meter for exact ranges and recovery.</p>
     <p id="refined-help">In full Berlin, riders stop to collect and hand over cargo. Finish estimates include both stops. You can renegotiate an unclaimed job once: up to 20 seconds more, for a 20% fee concession (at least €3). This reduces the job's pay and cannot push past closing time.</p>
-    <p id="shift-objective"><strong>Reach the delivery target</strong> with reputation remaining. Work left at the final closing time counts as missed.</p>
+    <p id="shift-objective"><strong>Reach the delivery target</strong> with reputation remaining. Unfinished regular work and accepted trips count as missed at closing.</p>
     <details><summary>Map &amp; scenario details</summary><p><a id="scope-link" href="?city=inner-ring">Original Inner Ring scenario</a> · starting another scenario opens its own saved shift.</p><p id="session-identity" class="fine-print"></p></details>
     <p>Use ↑ and ↓ on a job to inspect the queue. On a radio button, ← and → preview another channel. Press Enter to confirm a preview. Escape cancels the preview first, then clears the selection.</p>
-    <p>Press N to inspect another unsent offer. When there’s no unsent work or all radio slots are full, Skip to event (J) runs up to 20 seconds and pauses on a reply, arrival, delivery or warning. Deadlines still count down. In puzzles you can also skip while offers wait.</p>
+    <p>Press N to inspect another unsent offer. When there’s no unsent work or all radio slots are full, Skip to event (J) runs up to 20 seconds and pauses on a reply, arrival, delivery or warning. Deadlines still count down. You can also skip while only optional offers or puzzle jobs wait.</p>
     <p class="muted">Space pauses the desk outside controls. Use + or − to zoom, 0 to fit the map and drag to pan.</p>
     <button id="close-help" class="primary">Back to the desk</button>
   </dialog>
@@ -216,6 +231,11 @@
     <section id="puzzle-recap" hidden>
       <h3>Try another plan</h3>
       <p>Rewind to just before an offer. Earlier decisions stay in place and the new attempt gets its own result.</p>
+      <ul></ul>
+    </section>
+    <section id="special-recap" hidden>
+      <h3>Special deliveries</h3>
+      <p>Rewind to the first offer of a set. Keep your earlier calls and try a different plan.</p>
       <ul></ul>
     </section>
     <section id="shift-debrief" hidden></section>

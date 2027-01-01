@@ -1,3 +1,5 @@
+import { earningsLabel } from './shift-postcard.js';
+
 // Jobs retain their timestamps after the bounded radio and dispatch logs roll over.
 // The final deadline includes any extension. A first call can later be withdrawn,
 // so the interval after that call is not a measure of continuous airtime.
@@ -60,17 +62,19 @@ function describeJob(job, riders) {
   return { id: job.id, kind, title: `${id} · ${title}`, detail, tip };
 }
 
-// Keep the comparison in the album's ranking order. A bigger fee alone does
-// not make a better run, and the previous postcard must be from this challenge.
+// Put the main scoring criterion near the top. Only compare within the exact
+// opening, so a daily challenge never shows yesterday's score as today's best.
 function compare(card, previous) {
   if (!card?.id || card.id !== previous?.id) return null;
+  const net = ['Net', c => earningsLabel(c.profit)];
   const metrics = [
     ['Result', c => outcomes[c.outcome]],
     ['Stamps', c => c.stamps.filter(stamp => stamp.earned).length],
     ['Delivered', c => c.completed],
-    ['Missed', c => c.failed],
-    ['Net', c => `${c.profit < 0 ? '−' : ''}€${Math.abs(c.profit)}`]
+    ['Missed', c => c.failed]
   ];
+  if (card.stamps[0]?.id === 'net') metrics.splice(1, 0, net);
+  else metrics.push(net);
   return metrics.map(([label, value]) => [label, value(previous), value(card)]);
 }
 

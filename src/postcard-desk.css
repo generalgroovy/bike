@@ -8,6 +8,13 @@
 .postcard-image{width:100%;max-height:420px;object-fit:contain;display:block;border-radius:5px}.postcard-caption{font-size:11px;color:var(--muted);margin:8px 0 12px}.review{width:min(780px,calc(100vw - 24px));max-width:780px}#review-postcard{margin:12px 0 5px}.review-actions{flex-wrap:wrap}#review-notes .review-stats{margin-top:16px}#challenge-link{width:100%;padding:10px;border:1px solid var(--line);font:12px ui-monospace,monospace;color:var(--ink);background:var(--surface)}#challenge-status:empty,#postcard-save-status:empty{display:none}
 @media(max-width:760px){#postcard-progress{min-height:44px}.first-call-coach button{min-height:44px;padding-top:5px}.postcard-dialog{padding:22px 17px}.postcard-stamps{gap:6px}.postcard-stamp{padding:11px 7px}.postcard-stamp[data-earned=true]{padding:10px 6px}.postcard-stamp h3{font-size:11px}.postcard-stamp p{font-size:10px}.review-actions button{min-height:44px}.postcard-image{min-height:0}.setup-stamp{padding:10px 3px}.postcard-dialog>h2{font-size:24px}}
 
+#postcard-place, .postcard-stamp, #postcard-collection strong { overflow-wrap: anywhere; }
+.postcard-stamp { display: flex; flex-direction: column; }
+.postcard-stamp progress { width: 100%; margin: 0 0 8px; accent-color: #3a715f; }
+.postcard-stamp .stamp-label { margin-top: auto; padding-top: 8px; }
+@media (max-width: 380px) {
+  .postcard-stamp strong { font-size: 19px; }
+}
 #resume-saved { margin-bottom: 4px; }
 #resume-summary { margin: 0 0 16px; text-align: center; color: #35544c; }
 #save-warning {

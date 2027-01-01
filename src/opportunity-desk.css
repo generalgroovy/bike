@@ -1,0 +1,38 @@
+#special-board {
+  background:#f3ecfd;color:#453063;border-radius:7px;flex:none;
+  padding:9px;margin:0 0 8px;font:500 11px/1.35 system-ui;
+}
+#special-tag {font:700 10px/1.2 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.08em}
+#special-title {display:block;font:600 17px/1.15 Georgia,serif;margin:3px 0}
+#special-board p {margin:3px 0}
+#special-choices {display:grid;gap:4px}
+#special-choices:not(:empty) {margin:6px 0}
+#special-choices button {
+  display:grid;grid-template-columns:1fr auto;align-items:center;text-align:left;
+  min-height:40px;padding:4px 7px;background:#fffdfa;border:1px solid #d5c9e6;color:#423059;
+  font:500 11px/1.25 system-ui;font-variant-numeric:tabular-nums;
+}
+#special-choices button:hover:not(:disabled),#special-choices button[aria-pressed=true]:enabled {
+  background:#594177;color:white;border-color:#594177;
+}
+#special-choices button:disabled {background:transparent;border-style:dashed;opacity:1;color:#624977;cursor:default}
+#special-choices b {grid-row:1/3;grid-column:2;font:600 16px Georgia,serif}
+#special-choices small {grid-column:1;font-size:10px}
+#special-tip {color:#64467a}
+#pass-offer {display:block;padding:6px 0 8px;color:#614978;font-size:12px}
+.job-card[data-special=true] .job-family {color:#61457d}
+.job-card[data-special=true] .job-select {background:#faf6ff}
+.job-card[data-special=true] .job-select:is(:hover,[aria-pressed=true]) {background:#e8e0f3}
+#special-recap {margin:16px 0;font:500 13px/1.4 system-ui}
+#special-recap h3 {font:600 20px/1.3 Georgia,serif;margin:0}
+#special-recap p {margin:4px 0 8px}
+#special-recap ul {list-style:none;padding:0;margin:0}
+#special-recap li {display:flex;align-items:center;gap:6px;border-bottom:1px dashed #c9c4d2;padding:6px 0;color:#514562}
+#special-recap span {flex:1}
+#special-recap strong {display:block}
+#special-recap button {font-size:12px;padding:7px}
+@media (max-width:850px) {
+  #special-board,#special-choices button,#pass-offer {font-size:13px}
+  #special-choices small {font-size:12px}
+  #special-choices button,#pass-offer,#special-recap button {min-height:44px}
+}

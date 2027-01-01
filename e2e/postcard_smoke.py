@@ -324,7 +324,7 @@ class PostcardAcceptance(unittest.TestCase):
         self.page.locator('#close-puzzles').click()
         self.page.locator('#prepare-shift').click()
         expect(self.page.locator('#puzzle-strip')).to_be_hidden()
-        self.assertEqual(self.game('g.ruleset'),'berlin-dispatch-v8')
+        self.assertEqual(self.game('g.ruleset'),'berlin-dispatch-v9')
 
     def test_shared_puzzle_wait_for_announced_offer_and_rewind_after_time_has_passed(self):
         self.page.goto(self.base+'/?puzzle=soundcheck')
@@ -403,6 +403,102 @@ class PostcardAcceptance(unittest.TestCase):
         self.page.locator('[data-job=d3] .job-select').click()
         expect(self.page.locator('#parcel-note')).to_contain_text('Bread crate')
         self.assertTrue(self.game('g.paused && g.actions.at(-1).paused'))
+
+    def test_training_keeps_the_first_delivery_simple_then_offers_a_real_return(self):
+        self.start()
+        expect(self.page.locator('#special-board')).to_be_hidden()
+        desk.PlaytestAcceptance.broadcast(self)
+        self.page.locator('#next-unsent').click()
+        desk.PlaytestAcceptance.broadcast(self)
+        for _ in range(20):
+            if self.game('g.opportunities.length'):
+                break
+            if self.page.locator('#advance').is_visible():
+                self.page.locator('#advance').click()
+            else:
+                desk.PlaytestAcceptance.broadcast(self)
+        expect(self.page.locator('#first-call-coach')).to_be_hidden()
+        expect(self.page.locator('#special-choices [data-leg=out]')).to_be_enabled()
+        expect(self.page.locator('#special-choices [data-leg=back]')).to_be_disabled()
+        self.assertTrue(self.game('g.paused && g.completed>0 && g.elapsed>=34'))
+        self.assertTrue(self.game('g.opportunities[0].jobs[0].dropoffId === g.opportunities[0].jobs[1].pickupId'))
+        self.assertEqual(self.game('g.config.target'), 6)
+        self.page.locator('#special-choices [data-leg=out]').click()
+        expect(self.page.locator('#pass-offer')).to_be_visible()
+        rep = self.game('g.reputation')
+        self.page.locator('#pass-offer').click()
+        self.assertEqual(self.game('g.reputation'), rep)
+        expect(self.page.locator('#special-choices [data-leg=out]')).to_contain_text('Passed')
+
+    def test_advanced_pass_survives_reload_and_timed_return_preserves_a_preview(self):
+        self.page.set_viewport_size({'width':320,'height':660})
+        self.page.locator('#open-advanced').press('Enter')
+        expect(self.page.locator('#advanced-choices button')).to_have_count(3)
+        self.page.locator('[data-advanced=returns]').press('Enter')
+        expect(self.page.locator('#intro')).to_be_hidden()
+        expect(self.page.locator('#delivery-target')).to_contain_text('€530 net')
+        self.page.locator('#special-choices [data-leg=single]').click()
+        self.page.locator('#pass-offer').click()
+        self.assertLessEqual(self.page.evaluate('document.documentElement.scrollWidth'), 320)
+        self.page.reload()
+        expect(self.page.locator('#resume-summary')).to_contain_text('Round trip',timeout=30000)
+        self.page.locator('#resume-saved').click()
+        expect(self.page.locator('#special-choices [data-leg=single]')).to_contain_text('Passed')
+        self.page.locator('#special-choices [data-leg=out]').click()
+        self.page.locator('#speed').click()
+        self.page.locator('[data-radio=open]').click()
+        selected = self.game('g.selectedDeliveryId')
+        self.page.locator('#pause').click()
+        expect(self.page.locator('#special-choices [data-leg=back]')).to_be_enabled(timeout=22000)
+        self.assertTrue(self.game('g.paused && g.radioUsed()===0'))
+        self.assertEqual(self.game('g.selectedDeliveryId'),selected)
+        expect(self.page.locator('#broadcast-preview')).to_be_visible()
+        self.assertLessEqual(self.page.evaluate('document.documentElement.scrollWidth'), 320)
+
+    def test_daily_challenge_pins_a_date_and_reloads_the_same_desk(self):
+        self.page.goto(self.base + '/?daily=challenge')
+        expect(self.page.locator('#intro')).to_be_visible(timeout=30000)
+        location = self.page.url
+        self.assertNotIn('daily=', location)
+        self.assertRegex(location, r'seed=CHALLENGE-\d{4}-\d{2}-\d{2}')
+        opening = self.game('g.exportRun()')
+        self.assertIn(opening['ruleset'], ['berlin-returns-v1','berlin-freight-v1','berlin-windows-v1'])
+        self.page.reload()
+        expect(self.page.locator('#intro')).to_be_visible(timeout=30000)
+        self.assertEqual(self.game('g.exportRun()'), opening)
+        self.page.locator('#prepare-shift').click()
+        expect(self.page.locator('#advanced-objective')).to_be_attached()
+        expect(self.page.locator('#delivery-target')).to_contain_text('net')
+        self.assertEqual(self.page.url, location)
+
+    def test_advanced_finish_review_and_branch_at_a_missed_decision(self):
+        self.page.locator('#open-advanced').click()
+        self.page.locator('[data-advanced=freight]').click()
+        expect(self.page.locator('#special-choices [data-leg=late]')).to_contain_text('24 kg')
+        # Accelerate real simulation ticks using the public action vocabulary.
+        result = self.game("""(()=>{
+          g.dispatch({type:'pause',paused:false});
+          for(let i=0;i<19000&&!g.gameOver;i++){
+            if(g.upgradePending)g.dispatch({type:'upgrade',id:'legs'});
+            if(i%60===0)for(const d of g.activeDeliveries())
+              if(d.status==='waiting'&&!d.called&&d.leg!=='early'&&g.radioUsed()<g.radioSlots)
+                g.dispatch({type:'radio',jobId:d.id,channel:'open'});
+            g.update(1/60);
+          }
+          const run=g.opportunities[1];
+          return {review:g.shiftReview(),tick:run.tick,actions:g.actions.slice(0,run.actionCount)};
+        })()""")
+        self.assertEqual(result['review']['outcome'], 'success')
+        expect(self.page.locator('#review-dialog')).to_be_visible()
+        expect(self.page.locator('#result-description')).to_contain_text('Goal reached')
+        expect(self.page.locator('#special-recap li')).to_have_count(5)
+        self.page.locator('[data-rewind-run="2"]').click()
+        expect(self.page.locator('#review-dialog')).to_be_hidden()
+        expect(self.page.locator('#advance-status')).to_contain_text('Rewound')
+        self.assertTrue(self.game('g.paused && !g.gameOver'))
+        self.assertEqual(self.game('g.tick'), result['tick'])
+        self.assertEqual(self.game('g.actions.slice(0,g.opportunities[1].actionCount)'),result['actions'])
+        expect(self.page.locator('#special-choices [data-leg=early]')).to_be_enabled()
 
 
 if __name__ == '__main__':

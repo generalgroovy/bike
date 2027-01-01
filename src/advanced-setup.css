@@ -1,0 +1,59 @@
+/* Pair the two daily rides with their respective short and long alternatives. */
+#shift-extras:has(#open-puzzles:not([hidden])) {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px;
+  margin-top:12px;
+}
+#advanced-setup {display:contents}
+#open-puzzles[hidden] + #advanced-setup {display:none}
+#shift-extras button {min-width:0;margin:0;text-align:left;overflow-wrap:anywhere}
+#shift-extras #daily-shift,#daily-challenge {
+  position:relative;display:flex;flex-direction:column;align-items:flex-start;
+  align-self:stretch;gap:3px;padding:10px 12px;
+}
+#daily-challenge {color:#423967;background:#f0ecf7;border:1px solid #c6bdd9}
+#daily-challenge:hover {background:#e8e1f4;border-color:#85759c}
+#daily-challenge strong,#shift-extras #daily-shift strong {
+  display:block;font:600 19px/1.2 Georgia,serif;margin:3px 0;max-width:100%;
+}
+#shift-extras small {font:700 10px/1.25 ui-monospace,monospace;text-transform:uppercase;letter-spacing:0}
+#shift-extras .daily-best,.challenge-area {display:block;font:500 11px/1.35 system-ui}
+#daily-shift>span:not(.daily-arrow) {width:100%;display:flex;flex-direction:column;gap:3px}
+#shift-extras #daily-shift svg {position:absolute;bottom:6px;right:6px;width:42px;height:34px}
+#shift-extras .daily-arrow {display:none}
+#daily-shift .daily-best {padding-right:40px}
+#shift-extras #open-puzzles,#open-advanced {
+  display:grid;grid-template-columns:1fr auto;align-content:center;
+  gap:4px;padding:9px 12px;grid-row:2;
+}
+#open-advanced {color:#35385a;background:#e6e9f2;border:1px solid #bcc3d7}
+#open-advanced:hover {background:#dce1f0;border-color:#7184ab}
+#shift-extras #open-puzzles span:first-child,#open-advanced span:first-child {font:600 17px/1.15 Georgia,serif}
+#shift-extras #open-puzzles span:last-child,#open-advanced span:last-child {
+  grid-area:1 / 2 / span 2;align-self:center;font-size:0;
+}
+#shift-extras #open-puzzles span:last-child::after,#open-advanced span:last-child::after {
+  content:'→';display:block;transform:rotate(-45deg);font:500 20px/1 system-ui;
+}
+#advanced-book .puzzle-ticket i {transform:rotate(-45deg)}
+#advanced-book {width:min(480px,calc(100vw - 24px))}
+#advanced-book>p {font-size:14px;line-height:1.45;color:#455f54;margin:8px 0 16px}
+#advanced-choices {display:grid;gap:10px}
+#close-advanced {margin-top:10px}
+@media (max-width:440px) {
+  #advanced-book {padding:16px}
+  #shift-extras #daily-shift,#daily-challenge,#shift-extras #open-puzzles,#open-advanced {padding:8px}
+  #shift-extras #open-puzzles span:first-child,#open-advanced span:first-child {font-size:15px}
+  #shift-extras #daily-shift strong,#daily-challenge strong {font-size:17px}
+  #shift-extras #daily-shift svg {width:32px;height:26px}
+  #daily-shift .daily-best {padding-right:30px}
+  #shift-extras .daily-when {display:block}
+}
+@media (min-width:441px) {
+  #shift-extras .daily-when::before {content:' · '}
+}
+@media (max-width:370px) {
+  #shift-extras #open-puzzles,#open-advanced {grid-template-columns:1fr}
+  #shift-extras #open-puzzles span:last-child,#open-advanced span:last-child {display:none}
+}

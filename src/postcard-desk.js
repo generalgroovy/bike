@@ -1,4 +1,5 @@
-import { postcardFor, makeChallengeURL, challengeURLForPostcard, collectPostcard, normalizePostcardCollection, POSTCARD_STORAGE_KEY } from './shift-postcard.js';
+import { postcardFor, makeChallengeURL, challengeURLForPostcard, collectPostcard, normalizePostcardCollection, POSTCARD_STORAGE_KEY, earningsLabel } from './shift-postcard.js';
+import { advancedByRuleset } from './advanced-shifts.js';
 import { PUZZLE_RULESET } from './dispatch-puzzles.js';
 import { renderShiftDebrief } from './shift-debrief.js';
 import { renderPostcardSVG } from './postcard-art.js';
@@ -6,6 +7,13 @@ import { renderPostcardSVG } from './postcard-art.js';
 const $ = selector => document.querySelector(selector);
 const put = (node, value) => { const next=String(value); if(node.textContent!==next)node.textContent=next; };
 const count = card => card.stamps.filter(s=>s.earned).length;
+const moneyStamp = stamp => stamp.id === 'net' || stamp.id === 'gold';
+const stampCaption = stamp => moneyStamp(stamp)
+  ? `${stamp.label} €${stamp.target}`
+  : `${stamp.label} ${Math.min(stamp.value, stamp.target)}/${stamp.target}`;
+const stampDescription = (stamp, profit) => moneyStamp(stamp)
+  ? `${stamp.label} · ${earningsLabel(profit)} of €${stamp.target}`
+  : `${stamp.label} · ${stamp.value} of ${stamp.target}`;
 
 // Presentation and optional device-local keepsakes. This never dispatches work.
 export class PostcardDesk {
@@ -29,8 +37,11 @@ export class PostcardDesk {
       $('#postcard-progress').querySelectorAll('i')[index].dataset.earned=String(stamp.earned);
       if(stamp.earned&&!this.seen.has(stamp.id)){this.seen.add(stamp.id);if(!game.gameOver)this.onCue(stamp);}
     });
-    const label=game.puzzle ? `€${this.card.profit} net of €${game.puzzle.goal} goal. ${count(this.card)} of 3 stamps earned. Inspect puzzle achievements.` : `${game.completed} of ${game.config.target} delivered. ${count(this.card)} of 3 stamps earned. Inspect shift achievements.`;
-    $('#postcard-progress').setAttribute('aria-label',label);$('#postcard-progress').title=this.card.stamps.map(s=>`${s.label}: ${s.value}/${s.target}`).join(' · ');
+    const contract = game.puzzle ?? game.advanced;
+    const score = contract ? `${earningsLabel(this.card.profit)} net of €${contract.goal} goal` : `${game.completed} of ${game.config.target} delivered`;
+    const progress = $('#postcard-progress');
+    progress.setAttribute('aria-label', `${score}. ${count(this.card)} of 3 stamps earned. Inspect ${game.puzzle ? 'puzzle' : 'shift'} achievements.`);
+    progress.title = this.card.stamps.map(s => stampDescription(s, this.card.profit)).join(' · ');
   }
   readCollection() {
     try{return normalizePostcardCollection(JSON.parse(localStorage.getItem(POSTCARD_STORAGE_KEY)||'[]'));}catch{return [];}
@@ -38,19 +49,40 @@ export class PostcardDesk {
   open() {
     if(!this.game)return;
     this.update(this.game);this.onOpen();
-    put($('#postcard-place'),this.game.puzzle ? `${this.game.puzzle.name} · ${this.card.locality} · 1 minute` : `${this.card.locality} · ${this.game.mode==='training'?'3':'9'} minutes · ${this.game.seed}`);
+    const contract = this.game.puzzle ?? this.game.advanced;
+    const place = this.game.advanced ? `${this.game.advanced.name} · ${this.card.locality} · 5 minutes · ${this.game.seed}`
+      : this.game.puzzle ? `${this.game.puzzle.name} · ${this.card.locality} · 1 minute`
+      : `${this.card.locality} · ${this.game.mode==='training'?'3':'9'} minutes · ${this.game.seed}`;
+    const heading = $('#postcard-place');
+    heading.textContent = place;
+    if (contract) {
+      const score = document.createElement('strong');
+      score.textContent = `${earningsLabel(this.card.profit)} net · delivered fees minus bonuses`;
+      heading.append(document.createElement('br'), score);
+    }
     $('#postcard-stamps').replaceChildren(...this.card.stamps.map(stamp=>{
       const box=document.createElement('section');box.className='postcard-stamp';box.dataset.earned=String(stamp.earned);
       const title=document.createElement('h3'),value=document.createElement('strong'),detail=document.createElement('p'),status=document.createElement('span');
-      title.textContent=stamp.label;value.textContent=`${Math.min(stamp.value,stamp.target)} / ${stamp.target}`;detail.textContent=stamp.detail;status.className='stamp-label';status.textContent=stamp.earned?'STAMP EARNED':'STILL TO EARN';box.append(title,value,detail,status);return box;
+      title.textContent = stamp.label;
+      value.textContent = moneyStamp(stamp) ? `€${stamp.target}` : `${Math.min(stamp.value, stamp.target)} / ${stamp.target}`;
+      const progress = document.createElement('progress');
+      progress.max = stamp.target;
+      progress.value = Math.min(stamp.value, stamp.target);
+      progress.setAttribute('aria-label', stampDescription(stamp, this.card.profit));
+      detail.textContent = moneyStamp(stamp) && !stamp.earned ? `€${stamp.target - this.card.profit} to go.` : stamp.detail;
+      status.className = 'stamp-label';
+      status.textContent = stamp.earned ? 'STAMP EARNED' : 'STILL TO EARN';
+      box.append(title, value, progress, detail, status);
+      return box;
     }));
     put($('#postcard-next'),this.card.nextTry);
     const collection=this.readCollection();put($('#postcard-count'),`(${collection.length})`);
     $('#postcard-collection').replaceChildren(...collection.map(card=>{
       const li=document.createElement('li'),title=document.createElement('strong'),detail=document.createElement('small'),link=document.createElement('a');
-      title.textContent=`${card.locality} · ${count(card)} / 3 stamps`;
+      const advanced = advancedByRuleset(card.ruleset);
+      title.textContent=`${advanced ? advanced.name + ' · ' : ''}${card.locality} · ${count(card)} / 3 stamps`;
       const outcome={success:'Shift completed','team-left':'Team signed off',collapse:'Desk lost reputation','target-missed':'Target missed'}[card.outcome];
-      detail.textContent=card.ruleset===PUZZLE_RULESET ? `${card.seed} · €${card.profit} net · ${outcome}` : `${card.completed} / ${card.target} delivered · ${outcome} · ${card.seed}`;
+      detail.textContent=advanced || card.ruleset===PUZZLE_RULESET ? `${card.seed} · ${earningsLabel(card.profit)} net · ${outcome}` : `${card.completed} / ${card.target} delivered · ${outcome} · ${card.seed}`;
       link.textContent='Retry ↗';link.href=challengeURLForPostcard(card,location.href);link.title='Start this exact saved challenge';li.append(title,detail,link);return li;
     }));
     $('#postcard-dialog').showModal();
@@ -60,8 +92,8 @@ export class PostcardDesk {
     const svg=renderPostcardSVG(game,this.card);
     if(this.objectURL)URL.revokeObjectURL(this.objectURL);
     this.objectURL=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
-    const image=document.createElement('img');image.className='postcard-image';image.src=this.objectURL;image.alt=`${this.card.locality} postcard. ${this.card.headline}. ${this.card.stamps.map(s=>`${s.label}: ${s.value} of ${s.target}${s.earned?', earned':''}`).join('. ')}. ${this.card.riders.map(r=>`${r.name}: ${r.line}`).join(' ')}`;
-    const caption=document.createElement('p');caption.className='postcard-caption';caption.textContent=this.card.stamps.map(s=>`${s.earned?'✓':'○'} ${s.label} ${Math.min(s.value,s.target)}/${s.target}`).join(' · ');
+    const image=document.createElement('img');image.className='postcard-image';image.src=this.objectURL;image.alt=`${this.card.locality} postcard. ${this.card.headline}. ${this.card.stamps.map(s=>`${stampDescription(s, this.card.profit)}${s.earned?', earned':''}`).join('. ')}. ${this.card.riders.map(r=>`${r.name} · ${r.line}`).join(' ')}`;
+    const caption=document.createElement('p');caption.className='postcard-caption';caption.textContent=this.card.stamps.map(s=>`${s.earned?'✓':'○'} ${stampCaption(s)}`).join(' · ');
     $('#review-postcard').replaceChildren(image,caption);
     if(!this.saved){
       const previous = this.readCollection();

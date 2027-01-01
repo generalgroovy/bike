@@ -1,5 +1,7 @@
 // Authored radio dialogue, selected from event facts. This layer never chooses
 // a job, consumes the simulation RNG, or writes back into a saved shift.
+import { parcelStory, parcelHandover } from './parcel-stories.js';
+
 export const RIDER_VOICES = Object.freeze({
   Kira: Object.freeze({ name: 'Kira', tone: 'sharp', tagline: 'Quick feet. Clear calls.', instrument: 'bell' }),
   Mauro: Object.freeze({ name: 'Mauro', tone: 'dry', tagline: 'Soft hands. A fair fee.', instrument: 'pluck' }),
@@ -41,6 +43,27 @@ function firstDelivery(game, jobs, job, at) {
     jobs.filter(other => other.status === 'completed').length === 1;
 }
 
+// Mention at most one consequence of the player's earlier calls. Jobs retain
+// their claim and completion times after the short radio history rolls over.
+function deliveryMoment(jobs, riders, d, at) {
+  if (d.extended && finite(d.deadlineAdded) && d.deadlineAdded > 0 &&
+      at >= d.deadlineAt - d.deadlineAdded && at < d.deadlineAt) {
+    return 'That call to the client saved the delivery.';
+  }
+  const earlier = jobs.filter(j => j.status === 'completed' && finite(j.completedAt) && j.completedAt < at);
+  if (riders.length === 3 && !earlier.some(j => j.courierId === d.courierId) &&
+      riders.every(c => c.id === d.courierId || earlier.some(j => j.courierId === c.id))) {
+    return 'That’s all three of you on the board!';
+  }
+  // Two consecutive drops are only a shared tour if the jobs overlapped.
+  const pair = finite(d.claimedAt) && earlier.find(j => j.courierId === d.courierId && j.completedAt > d.claimedAt);
+  if (pair) return `${String(pair.id).toUpperCase()} and ${String(d.id).toUpperCase()} home in one run.`;
+  if (finite(d.createdAt) && d.deliverAfter > d.createdAt && at >= d.deliverAfter && at < d.deadlineAt) {
+    return 'Right inside their delivery window.';
+  }
+  return '';
+}
+
 /**
  * Convert one actual dispatchLog entry to a short, immutable-in-practice view.
  * Window events may be supplied by presentation code watching rider phases;
@@ -75,12 +98,12 @@ export function conversationFor(game, event) {
   const desk = text => voiceLine('dispatcher', 'You · dispatch', text, 'desk');
   const rider = text => voiceLine('rider', riderName, text, riderVoice?.tone ?? 'neutral');
   const radio = text => voiceLine('radio', 'Radio', text, 'neutral');
-  const remainingJobs = c ? jobs.filter(j => j.courierId === c.id && j.status === 'claimed' && j.id !== jobId) : [];
   let lines, tone = 'routine';
 
   if (action === 'spawn') {
     if (!d) return null;
-    lines = [desk(pick([
+    const story = parcelStory(game, d);
+    lines = [desk(story ? `${job} · ${brief(story.title)}. ${weight(d)}, ${fee(d)}. Pickup at ${pickup}.` : pick([
       `${job} just landed. ${weight(d)}, ${fee(d)}. Who has room?`,
       `New one: ${job}, ${pickup}. Let's find it a good ride.`,
       `${job}: ${parcel(d)} at ${pickup}. Still off the radio.`
@@ -98,7 +121,15 @@ export function conversationFor(game, event) {
       local: `First call, keeping it local: ${job} at ${pickup}. Who's close?`,
       priority: `First call, priority: ${job} at ${pickup}. Take it only if it fits.`
     };
-    lines = [desk(firstCall(jobs, d, event, at) ? opening[channel] ?? opening.open : pick(offers[channel] ?? offers.open)), radio(invitation
+    const story = parcelStory(game, d);
+    const first = firstCall(jobs, d, event, at);
+    const audience = channel === 'priority' ? 'priority' : channel === 'local' ? 'local' : 'all riders';
+    const cue = first ? `First call, ${audience}.` : channel === 'priority' ? 'Priority call.'
+      : channel === 'local' ? pick(['Local call.', 'Anyone close by?']) : pick(['Any takers?', 'Who’s got room?', 'All riders.']);
+    const offer = story
+      ? `${cue} ${job} · ${brief(story.title)}, ${weight(d)}, ${fee(d)}. Pickup at ${pickup}.`
+      : first ? opening[channel] ?? opening.open : pick(offers[channel] ?? offers.open);
+    lines = [desk(offer), radio(invitation
       ? `${invitation.name} is personally invited. The choice stays with each rider.`
       : `${channel === 'priority' ? 'Priority · two slots' : channel === 'local' ? 'Nearby · one slot' : 'All riders · one slot'}. Waiting for a volunteer.`)];
     tone = channel === 'priority' ? 'urgent' : 'offer';
@@ -143,7 +174,8 @@ export function conversationFor(game, event) {
     };
     const reply = mode === 'on the way' ? 'Copy. Keep both deliveries in the picture.' : mode === 'next' ? 'Copy. Queued after your current work.'
       : d?.preferredRiderId === c.id ? 'Glad it suits you. Thanks for taking the invitation.'
-        : d?.sweetened ? 'Copy. The bonus goes with the job.' : pick(['Copy. Keep me posted.', 'Copy. Thanks for taking it.', 'Heard you. Good riding.'], 'desk');
+        : d?.sweetened ? 'Copy. The bonus goes with the job.'
+          : brief(parcelStory(game, d)?.detail, 100) || pick(['Copy. Keep me posted.', 'Copy. Thanks for taking it.', 'Heard you. Good riding.'], 'desk');
     lines = [rider(say(acceptance, [`I'll take ${job}.`])), desk(reply)];
     tone = 'accepted';
   } else if (action === 'pickup') {
@@ -183,8 +215,16 @@ export function conversationFor(game, event) {
     if (!c || !d) return null;
     const buffer = finite(d.deadlineAt) ? Math.max(0, d.deadlineAt - at) : null;
     const tight = buffer != null && buffer < 12;
-    const continuing = remainingJobs.length > 0;
-    lines = [rider(say(tight ? {
+    const continuing = jobs.some(j => j.courierId === c.id && j.status === 'claimed' && j.id !== jobId &&
+      (!finite(j.claimedAt) || j.claimedAt <= at));
+    const handover = d.status === 'completed' && d.completedAt === at && d.courierId === c.id
+      ? parcelHandover(game, d) : null;
+    const first = !tight && !continuing && firstDelivery(game, jobs, d, at);
+    const report = say(handover ? {
+      Kira: first ? [`First one in. ${job} done.`] : [`${job} done.`, `${job} delivered at ${dropoff}.`],
+      Mauro: first ? [`First fee earned. ${job} done.`] : [`${job} off my books.`, `${job} delivered. Fee earned.`],
+      Brian: first ? [`First one home, ${job}.`] : [`${job} safe with them.`, `${job} delivered at ${dropoff}.`]
+    } : tight ? {
       Kira: [`${job} delivered. Close. Let's leave more room next time.`, `${job} is in. That clock was getting loud.`],
       Mauro: [`${job} delivered. A little too much suspense for my fee.`, `${job} made it. Next one could use a quieter deadline.`],
       Brian: [`${job} delivered. We cut that one fine.`, `${job} is safe with them. A little more time would be welcome.`]
@@ -192,7 +232,7 @@ export function conversationFor(game, event) {
       Kira: [`${job} done. Next stop's already on the bike's mind.`, `${job} delivered. One down; keeping the tour moving.`],
       Mauro: [`${job} delivered. Next parcel, same charming courier.`, `${job} done. This tour still has another chapter.`],
       Brian: [`${job} delivered. Carrying on with the rest of the tour.`, `${job} safely delivered. Still another person waiting for me.`]
-    } : firstDelivery(game, jobs, d, at) ? {
+    } : first ? {
       Kira: [`${job} delivered. First one in. Keep the calls clear.`, `First delivery, desk. ${job} is done.`],
       Mauro: [`${job} delivered. First fee on the board. A promising development.`, `${job} is in. First delivery done; the ledger approves.`],
       Brian: [`${job} delivered. First doorstep taken care of.`, `First one delivered, desk. ${job} is safely with them.`]
@@ -200,7 +240,18 @@ export function conversationFor(game, event) {
       Kira: [`${job} delivered. Clean finish.`, `${job} at ${dropoff}. Done and dusted.`],
       Mauro: [`${job} delivered. One less parcel, one better ledger.`, `${job} is with them. A small triumph for two wheels.`],
       Brian: [`${job} delivered at ${dropoff}. All taken care of.`, `${job} safely delivered. That's a good bit of work.`]
-    }, [`${job} delivered.`])), desk(`${finite(d.reward) ? `+€${d.reward}. ` : ''}${buffer != null ? `${seconds(buffer)} to spare. ` : ''}${tight ? 'Noted. More breathing room on the next call.' : continuing ? 'Copy. Your other stop stays on the tour.' : pick(['Good work. Thanks for the ride.', 'Nicely done. Take the next call when it fits.', 'Copy. Another Berlin doorstep reached.'], 'desk')}`)];
+    }, [`${job} delivered.`]);
+    const reply = [];
+    if (finite(d.reward)) reply.push(`+€${d.reward}.`);
+    if (buffer != null) reply.push(`${seconds(buffer)} to spare.`);
+    const moment = handover && deliveryMoment(jobs, riders, d, at);
+    if (moment) reply.push(moment);
+    if (tight && !game.puzzle) reply.push('Noted. More breathing room on the next call.');
+    if (continuing && (handover || !tight)) reply.push('Copy. Your other stop stays on the tour.');
+    if (!reply.length || (!handover && !tight && !continuing)) {
+      reply.push(pick(['Good work. Thanks for the ride.', 'Nicely done. Take the next call when it fits.', 'Copy. Another Berlin doorstep reached.'], 'desk'));
+    }
+    lines = [rider(handover ? `${report} ${brief(handover, 85)}` : report), desk(reply.join(' '))];
     tone = tight ? 'close' : 'delivered';
   } else if (action === 'fail') {
     const kind = event.kind ?? d?.failureKind;

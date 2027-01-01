@@ -2,7 +2,7 @@
 
 A dispatcher manages attention, money and time. A rider owns the final decision. This separation is the reason an invitation, a bonus and a spare radio slot are different tools. It also gives you a useful engineering test. If looking at an option changes who accepts it, the interface has broken the game.
 
-This guide follows the **full Berlin v9** game on `feature/berlin-playtest`. The app version is 0.26.0. Optional one-minute puzzles use `berlin-puzzles-v1`. Ruleset, package version, data pack ID and replay format version have independent lifecycles.
+This guide follows the **full Berlin v10** game on `feature/berlin-playtest`. The app version is 0.27.0. Optional one-minute puzzles use `berlin-puzzles-v1`. Ruleset, package version, data pack ID and replay format version have independent lifecycles.
 
 ## Start with one reproducible experiment
 
@@ -12,7 +12,7 @@ Serve the checkout over HTTP with Python 3. No bundler or dependencies are neede
 python -m http.server 8080 --bind 127.0.0.1
 ```
 
-Open [the fixed Mitte opening](http://127.0.0.1:8080/?city=berlin&mode=training&district=mitte&seed=BERLIN-1&ruleset=berlin-dispatch-v9) in a fresh browser profile. Open the desk. In DevTools, run this while paused.
+Open [the fixed Mitte opening](http://127.0.0.1:8080/?city=berlin&mode=training&district=mitte&seed=BERLIN-1&ruleset=berlin-dispatch-v10) in a fresh browser profile. Open the desk. In DevTools, run this while paused.
 
 ```js
 const { Game } = await import('./src/game.js')
@@ -40,6 +40,8 @@ This is a snapshot. Reacquire `Game.lastInstance` after a retry. The small test 
 | [broadcast-preview.js](src/broadcast-preview.js), [playtest-decisions.js](src/playtest-decisions.js), [first-shift-coach.js](src/first-shift-coach.js) | Project the present state into choices and explanations. [desk-state.js](src/desk-state.js) names stages. [rider-cards.js](src/rider-cards.js) updates the team strip. |
 | [dispatch-puzzles.js](src/dispatch-puzzles.js), [puzzle-desk.js](src/puzzle-desk.js) | Fixed addresses, arrivals, scoring thresholds, setup, upcoming calls and results. A schedule creates offers. The ordinary rider planner resolves them. |
 | [shift-opportunities.js](src/shift-opportunities.js), [opportunity-desk.js](src/opportunity-desk.js) | Schedule choices near a rider, reserve queue space, issue each job on time, display the offers and rebuild a decision from review. |
+| [client-tips.js](src/client-tips.js), [customer-strategy.mjs](tools/customer-strategy.mjs) | Plan customer terms, book one route and settle on handover. The second file is a simulation policy for tests only. |
+| [offer-insight.js](src/offer-insight.js), [mobile-offers.js](src/mobile-offers.js), [upgrade-desk.js](src/upgrade-desk.js) | Compare invitations, preserve the touch target and inspect upgrades while the simulation is stopped. |
 | [advanced-shifts.js](src/advanced-shifts.js), [advanced-setup.js](src/advanced-setup.js) | Versioned goals, fixed openings, play buttons and the rotating advanced desk. |
 | [desk-advance.js](src/desk-advance.js), [puzzle-rewind.js](src/puzzle-rewind.js) | Run fixed steps to a decision, then rebuild a prefix of the command stream for an alternative attempt. |
 | [parcel-stories.js](src/parcel-stories.js), [render-offer.js](src/render-offer.js) | Derive local details and proposed tour geometry without changing the shift random stream. |
@@ -135,13 +137,24 @@ console.assert(out.dropoffId === back.pickupId && !back.jobId)
 4. **Rebuild.** Every set records the tick and action count at its first arrival. `rewindRun` can rebuild even a set the player ignored. Replaying only to the tick would accidentally keep later decisions made on that same pause. The reconstructed desk has the original rules and seed. The completed postcard remains in the album.
 5. **Rotate.** `dailyChallenge` reads Berlin calendar parts and rotates three profiles independently of the 97 hash-ordered depots. The two cycle lengths have no common factor above one. The menu uses wall time, a running desk never re-reads the date. A shared URL resolves to the explicit ruleset, seed and locality.
 
-**Exercise.** Run the [strategy comparison](docs/STRATEGIC_SHIFTS.md). Change the decision interval with `--cadence=5`. Explain one earnings reversal by checking which rider accepted the first ordinary job. For a new advanced variant, keep the released definitions, add a new versioned descriptor and validate the daily rotation, storage, replay and sparse districts before changing the menu.
+### Trace a tipped round trip
+
+The first set is familiar. From set two, the full-length v10 game and advanced v2 desks add a request. Separate seeds choose a story and a request. Adding a story cannot move a pickup or consume a rider decision roll. An available bike’s next free stop anchors the search. For a two-rider request the search checks another rider’s current tour and a directed route to the second pickup. If the crew is too scattered, a single rider can earn the tip instead.
+
+1. Inspect `g.opportunities.at(-1)`. Read `tip.legs` and `tip.amount`. Express also has an absolute `tip.by` in simulated seconds. Neither this field nor the rider's choice score changes when a client extends a deadline.
+2. Open **Tailor offer**. Each invitation forecasts a shallow copy with a different `preferredRiderId`. A potential bonus and extension use their separate costs. The forecast reads the current tour, competing calls and capacity. The actual choice still uses a seeded deliberation.
+3. On a tipped solo versus round trip, `claim` invokes `bookRoute`. It releases competing calls and marks unreleased legs closed. The future job consumes no queue space and never triggers a pause. Check `run.booked` only after a real acceptance.
+4. `completeDelivery` pays the base fee first. `payClientTip` looks up the original run by ID, checks both actual couriers or the express handover time and records one `clientTip` on the qualifying delivery. For a €25 fare, €64 tip and €5 rider bonus, net grows by €84. A second settlement sees the paid marker.
+5. The ledger, receipt, stamp and review read actual handovers. A later set can start before this one finishes. Rewind restores only tips paid by the chosen tick. The two archived rules families retain their old prices, targets and replay records.
+
+**Exercise.** Pause just before a tip expires. Advance a tick beyond it. Check the amber line, the unchanged base deadline, and the extra review before sending a stale draft. Then run [the strategy comparison](docs/CUSTOMER_TIPS.md). Change the decision interval with `--cadence=5`. Explain one earnings reversal by checking which rider accepted the first ordinary job. For a new advanced variant, keep the released definitions, add a new versioned descriptor and validate the daily rotation, storage, replay and sparse districts before changing the menu.
 
 ## Test, debug and publish
 
 Use Node 24 for the built-in test runner. The browser suites use Python Playwright, independently of the desktop development packages. Run from the repository root in a Python virtual environment.
 
 ```sh
+node --test tests/client-tips.test.js tests/offer-insight.test.js tests/upgrade-desk.test.js
 node --test tests/advanced-shifts.test.js tests/shift-opportunities.test.js tests/advanced-postcard.test.js
 node tools/compare-shifts.mjs --days=12
 node --test tests/dispatch-puzzles.test.js tests/offer-map.test.js tests/parcel-stories.test.js tests/radio-desk.test.js

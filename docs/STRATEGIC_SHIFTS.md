@@ -1,5 +1,7 @@
 # Strategic shifts · Send It 0.26
 
+Historical results for the [0.26 source](https://github.com/generalgroovy/bike/tree/5bd4682624dece986d2ca16d9234adedfeda1c11). Use that revision for the commands below. Play links open the current version. See [Customer tips](CUSTOMER_TIPS.md) for updated rules, goals and comparisons.
+
 [Play the regular desk](https://generalgroovy.github.io/bike/preview/berlin/?mode=standard&district=citywide&seed=BERLIN-1) · [Play today’s challenge](https://generalgroovy.github.io/bike/preview/berlin/?daily=challenge) · [Trace the code](../LEARNING.md#trace-a-live-round-trip)
 
 ## What changes at the radio

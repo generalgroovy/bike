@@ -12,9 +12,9 @@ Radio replies show the actual speaker’s bicycle and map color. The first confi
 
 Setup opens a paused desk. Opening it with unchanged settings retains the already-prepared game and map; choosing another duration or locality still prepares the requested run. Saved-shift restoration and exact retry keep their original rules.
 
-## Advanced stamps in 0.26
+## Advanced stamps since 0.26
 
-The [advanced and daily challenges](STRATEGIC_SHIFTS.md) show net, gold and whole-crew progress. The two earnings stamps use net profit after paid bonuses and fee concessions. A successful attempt outranks an unsuccessful one, then net, stamps, completed deliveries and fewer misses decide. The date seed and ruleset keep daily results separate from fixed openings.
+The [advanced and daily challenges](CUSTOMER_TIPS.md) show net, gold and whole-crew progress. The two earnings stamps use net profit including customer tips and subtracting paid rider bonuses and fee concessions. A successful attempt outranks an unsuccessful one, then net, stamps, completed deliveries and fewer misses decide. The date seed and ruleset keep daily results separate from fixed openings.
 
 ## Three regular stamps
 
@@ -23,7 +23,8 @@ The setup presents the goals; the delivery counter opens their current progress.
 | Stamp | Actual criterion |
 | --- | --- |
 | **Target met** | Complete the delivery target for this shift's ruleset. Current full-city rules use 6 deliveries in a first shift and 26 in a full shift; older rules keep their own targets. |
-| **In the flow** | Reach a best streak of 3 consecutive deliveries in a first shift, or 6 in a full shift. Any missed job resets the current streak; an earned best streak remains recorded. |
+| **Two tips** | In a v10 nine-minute Berlin shift, earn two customer tips. A pair counts once at the final handover. |
+| **In the flow** | Reach a best streak of 3 consecutive deliveries in a first shift, or 6 in an earlier full shift or Inner Ring. Any missed job resets the current streak; an earned best streak remains recorded. |
 | **Whole crew** | Every rider completes at least one delivery during this shift. Acceptance alone does not count. |
 
 Stamps add no money, upgrades or rider powers. A quiet, original stamp flourish can mark an earned stamp; important rider replies and outcomes take priority over it. Stamps can survive a later failed shift, so they are shown separately from the final outcome.

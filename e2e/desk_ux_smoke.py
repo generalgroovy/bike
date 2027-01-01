@@ -9,6 +9,7 @@ import unittest
 
 from playwright.sync_api import expect
 import playtest_smoke as desk
+from mobile_offers_smoke import MobileOffersAcceptance
 
 
 class DeskUXAcceptance(unittest.TestCase):

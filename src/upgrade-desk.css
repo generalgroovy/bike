@@ -1,0 +1,12 @@
+#upgrade-dialog h2 { margin: 0 0 8px; }
+#upgrade-dialog p { margin: 0 0 16px; }
+#upgrade-list button { gap: 4px; padding: 12px 14px; }
+#upgrade-list small, #upgrade-list span { font-size: 13px; line-height: 1.4; }
+#upgrade-list span { color: #216467; font-variant-numeric: tabular-nums; }
+#inspect-upgrade { margin-top: 14px; width: 100%; }
+@media (max-width: 420px), (max-height: 580px) {
+  #upgrade-dialog { padding: 16px; }
+  #upgrade-dialog h2 { font-size: 22px; }
+  #upgrade-list { gap: 7px; }
+  #upgrade-list button { padding: 9px 11px; }
+}

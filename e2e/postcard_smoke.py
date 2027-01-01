@@ -324,7 +324,7 @@ class PostcardAcceptance(unittest.TestCase):
         self.page.locator('#close-puzzles').click()
         self.page.locator('#prepare-shift').click()
         expect(self.page.locator('#puzzle-strip')).to_be_hidden()
-        self.assertEqual(self.game('g.ruleset'),'berlin-dispatch-v9')
+        self.assertEqual(self.game('g.ruleset'),'berlin-dispatch-v10')
 
     def test_shared_puzzle_wait_for_announced_offer_and_rewind_after_time_has_passed(self):
         self.page.goto(self.base+'/?puzzle=soundcheck')
@@ -436,7 +436,7 @@ class PostcardAcceptance(unittest.TestCase):
         expect(self.page.locator('#advanced-choices button')).to_have_count(3)
         self.page.locator('[data-advanced=returns]').press('Enter')
         expect(self.page.locator('#intro')).to_be_hidden()
-        expect(self.page.locator('#delivery-target')).to_contain_text('€530 net')
+        expect(self.page.locator('#delivery-target')).to_contain_text('€590 net')
         self.page.locator('#special-choices [data-leg=single]').click()
         self.page.locator('#pass-offer').click()
         self.assertLessEqual(self.page.evaluate('document.documentElement.scrollWidth'), 320)
@@ -453,6 +453,10 @@ class PostcardAcceptance(unittest.TestCase):
         self.assertTrue(self.game('g.paused && g.radioUsed()===0'))
         self.assertEqual(self.game('g.selectedDeliveryId'),selected)
         expect(self.page.locator('#broadcast-preview')).to_be_visible()
+        expect(self.page.locator('#preview-comparison')).to_contain_text('Return €52')
+        expect(self.page.locator('#arrival-notice')).to_contain_text('D4 Return €52 arrived')
+        self.page.locator('#arrival-notice').click()
+        self.assertTrue(self.game('g.paused && g.radioUsed()===0 && g.selectedDeliveryId==="d4"'))
         self.assertLessEqual(self.page.evaluate('document.documentElement.scrollWidth'), 320)
 
     def test_daily_challenge_pins_a_date_and_reloads_the_same_desk(self):
@@ -462,7 +466,7 @@ class PostcardAcceptance(unittest.TestCase):
         self.assertNotIn('daily=', location)
         self.assertRegex(location, r'seed=CHALLENGE-\d{4}-\d{2}-\d{2}')
         opening = self.game('g.exportRun()')
-        self.assertIn(opening['ruleset'], ['berlin-returns-v1','berlin-freight-v1','berlin-windows-v1'])
+        self.assertIn(opening['ruleset'], ['berlin-returns-v2','berlin-freight-v2','berlin-windows-v2'])
         self.page.reload()
         expect(self.page.locator('#intro')).to_be_visible(timeout=30000)
         self.assertEqual(self.game('g.exportRun()'), opening)
@@ -480,9 +484,16 @@ class PostcardAcceptance(unittest.TestCase):
           g.dispatch({type:'pause',paused:false});
           for(let i=0;i<19000&&!g.gameOver;i++){
             if(g.upgradePending)g.dispatch({type:'upgrade',id:'legs'});
-            if(i%60===0)for(const d of g.activeDeliveries())
-              if(d.status==='waiting'&&!d.called&&d.leg!=='early'&&g.radioUsed()<g.radioSlots)
-                g.dispatch({type:'radio',jobId:d.id,channel:'open'});
+            if(i%60===0)for(const d of g.activeDeliveries()){
+              if(d.status!=='waiting'||d.called||g.radioUsed()>=g.radioSlots)continue;
+              if(d.leg==='early'&&d.weightKg>12)continue;
+              if(!d.specialRun||d.leg==='early'){
+                const fit=g.deliveryFeasibility(d).candidates.find(c=>c.rider.bikeType!=='cargo');
+                if(fit)g.dispatch({type:'prefer',jobId:d.id,riderId:fit.rider.id});
+                else if(d.specialRun||d.deadlineAt-g.elapsed>38)continue;
+              }
+              g.dispatch({type:'radio',jobId:d.id,channel:'open'});
+            }
             g.update(1/60);
           }
           const run=g.opportunities[1];
@@ -492,6 +503,8 @@ class PostcardAcceptance(unittest.TestCase):
         expect(self.page.locator('#review-dialog')).to_be_visible()
         expect(self.page.locator('#result-description')).to_contain_text('Goal reached')
         expect(self.page.locator('#special-recap li')).to_have_count(5)
+        self.assertEqual(result['review']['tipsEarned'], 101)
+        expect(self.page.locator('#special-recap')).to_contain_text('tip earned')
         self.page.locator('[data-rewind-run="2"]').click()
         expect(self.page.locator('#review-dialog')).to_be_hidden()
         expect(self.page.locator('#advance-status')).to_contain_text('Rewound')
@@ -499,6 +512,10 @@ class PostcardAcceptance(unittest.TestCase):
         self.assertEqual(self.game('g.tick'), result['tick'])
         self.assertEqual(self.game('g.actions.slice(0,g.opportunities[1].actionCount)'),result['actions'])
         expect(self.page.locator('#special-choices [data-leg=early]')).to_be_enabled()
+        expect(self.page.locator('#tip-condition')).to_contain_text('One rider')
+        self.page.locator('#special-choices [data-leg=early]').click()
+        self.page.locator('[data-radio=open]').click()
+        expect(self.page.locator('#preview-comparison')).to_contain_text('€40 tip')
 
 
 if __name__ == '__main__':

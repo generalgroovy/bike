@@ -1,4 +1,4 @@
-import { postcardFor, makeChallengeURL, challengeURLForPostcard, collectPostcard, normalizePostcardCollection, POSTCARD_STORAGE_KEY, earningsLabel } from './shift-postcard.js';
+import { usesTipStamp, postcardFor, makeChallengeURL, challengeURLForPostcard, collectPostcard, normalizePostcardCollection, POSTCARD_STORAGE_KEY, earningsLabel } from './shift-postcard.js';
 import { advancedByRuleset } from './advanced-shifts.js';
 import { PUZZLE_RULESET } from './dispatch-puzzles.js';
 import { renderShiftDebrief } from './shift-debrief.js';
@@ -57,7 +57,7 @@ export class PostcardDesk {
     heading.textContent = place;
     if (contract) {
       const score = document.createElement('strong');
-      score.textContent = `${earningsLabel(this.card.profit)} net · delivered fees minus bonuses`;
+      score.textContent = `${earningsLabel(this.card.profit)} net · delivered fees${this.game.clientTips ? ' + tips' : ''} minus bonuses`;
       heading.append(document.createElement('br'), score);
     }
     $('#postcard-stamps').replaceChildren(...this.card.stamps.map(stamp=>{
@@ -115,7 +115,8 @@ export class PostcardDesk {
   }
 }
 
-export function renderSetupStamps(mode, target) {
-  const data=[[target,'deliveries'],[mode==='training'?3:6,'clean in a row'],[3,'riders deliver']];
+export function renderSetupStamps(mode, target, ruleset) {
+  const second = usesTipStamp({ mode, ruleset }) ? [2, 'customer tips'] : [mode==='training'?3:6, 'clean in a row'];
+  const data=[[target,'deliveries'],second,[3,'riders deliver']];
   $('#setup-stamps').replaceChildren(...data.map(([number,label])=>{const box=document.createElement('div');box.className='setup-stamp';const value=document.createElement('strong'),name=document.createElement('span');value.textContent=number;name.textContent=label;box.append(value,name);return box;}));
 }

@@ -36,3 +36,33 @@
   #special-choices small {font-size:12px}
   #special-choices button,#pass-offer,#special-recap button {min-height:44px}
 }
+#special-board #tip-condition,.run-comparison,#arrival-notice {
+  display:block;color:#53386c;background:#f0e9fa;border:0;border-left:3px solid #8661a8;
+  border-radius:4px;padding:7px 8px;font:600 11px/1.35 system-ui;text-align:left;
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+}
+#special-board #tip-condition {margin-top:5px;background:#fffbef;color:#694819;border-color:#cf942a}
+#special-recap small {display:block;font-size:12px;color:#795523}
+#special-board #tip-condition[data-state=paid],#special-recap small[data-state=paid] {color:#116246}
+.run-comparison,#arrival-notice {width:100%;cursor:pointer}
+#offer-comparison {margin-bottom:6px}
+#arrival-notice {background:#fff0d4;color:#633f00;border-color:#d9892d}
+.run-comparison:hover,#arrival-notice:hover {text-decoration:underline}
+@media (max-width:850px) {
+  #special-board #tip-condition,.run-comparison,#arrival-notice {font-size:12px}
+  .run-comparison,#arrival-notice {min-height:44px}
+}
+/* The desktop has the full Jobs panel alongside the offer. Keep the
+   phone summary above the radio so that previewing won't move a control. */
+#follow-call {width:100%;margin-top:5px;font-weight:650;background:#e4efe8;color:#214d3d}
+@media(min-width:851px) {
+  #offer-comparison[data-on-board=true],#follow-call {display:none}
+}
+@media(max-width:850px) {
+  #preview-comparison {display:none}
+  #follow-call {min-height:44px}
+}
+.run-comparison > * {display:block}
+.run-comparison strong::after {content:"Compare ›";float:right;padding-left:4px;font-weight:600}
+.run-comparison span,.run-comparison small {font-size:inherit;font-weight:500}
+.run-comparison b:not(:empty) {margin-top:3px;color:#664307;font-weight:700}

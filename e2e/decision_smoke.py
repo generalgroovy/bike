@@ -113,6 +113,30 @@ class DecisionAcceptance(unittest.TestCase):
         expect(self.page.locator('#comparison-reason')).to_contain_text('endurance')
         self.assertEqual(self.game('g.actions'), [])
 
+    def test_number_keys_preview_each_channel_and_ignore_held_keys(self):
+        self.page.locator('#shift-length').select_option('standard')
+        expect(self.page.locator('#setup-stamps')).to_contain_text('customer tips')
+        self.page.locator('#shift-length').select_option('training')
+        expect(self.page.locator('#setup-stamps')).to_contain_text('clean in a row')
+        self.start()
+        self.page.locator('#offer-options summary').click()
+        expect(self.page.locator('#invitation-insight dt')).to_have_count(3)
+        before = self.snapshot()
+        for key,channel in [('2','local'), ('3','priority'), ('1','open')]:
+            self.page.keyboard.down(key)
+            self.page.keyboard.down(key)
+            self.page.keyboard.up(key)
+            expect(self.page.locator('[data-radio=' + channel + ']')).to_have_attribute('data-preview','true')
+            self.assertEqual(self.snapshot(), before)
+        self.page.keyboard.press('1')
+        self.assertEqual(self.game('g.actions'), [{'tick':0,'type':'radio','jobId':'d0','channel':'open'}])
+        self.page.keyboard.press('n')
+        expect(self.page.locator('#contract-title')).to_have_text('Job D1')
+        self.page.locator('#offer-options summary').click()
+        self.page.locator('#preferred-rider').focus()
+        self.page.keyboard.press('3')
+        expect(self.page.locator('#broadcast-preview')).to_be_hidden()
+
     def test_preview_is_read_only_and_keyboard_confirmation_keeps_riders_free(self):
         self.start()
         before = self.snapshot()
@@ -139,9 +163,9 @@ class DecisionAcceptance(unittest.TestCase):
         proposed = self.page.locator('[data-radio="priority"]')
         expect(current.locator('small')).to_have_text('On air · 1 slot')
         expect(proposed.locator('small')).to_have_text('Priority · 2 slots')
-        expect(proposed).to_have_attribute('aria-describedby', 'forecast-state forecast-rider forecast-detail forecast-confirm')
+        expect(proposed).to_have_attribute('aria-describedby', 'forecast-state forecast-rider forecast-detail forecast-confirm offer-insight')
         self.page.locator('#cancel-preview').click()
-        expect(proposed).to_have_attribute('aria-describedby', 'radio-effect')
+        expect(proposed).to_have_attribute('aria-describedby', 'radio-effect offer-insight')
         expect(proposed.locator('small')).to_have_text('2 slots')
         self.assertEqual(self.snapshot(), before)
 

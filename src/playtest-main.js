@@ -1,10 +1,13 @@
-import { setupOpportunities, renderOpportunities, reviewOpportunities } from './opportunity-desk.js';
+import { createUpgradeDesk } from './upgrade-desk.js';
+import { renderMobileOfferCue, revealMobilePreview, mobileOfferTop } from './mobile-offers.js';
+import { renderOfferInsight } from './offer-insight.js';
+import { setupOpportunities, renderOpportunities, reviewOpportunities, renderOfferComparison } from './opportunity-desk.js';
 import { earningsLabel } from './shift-postcard.js';
 import { rewindPuzzle, rewindRun } from './puzzle-rewind.js';
 import { PUZZLES, PUZZLE_RULESET, puzzleBySeed, netEarnings } from './dispatch-puzzles.js';
 import { openPuzzleBook, setupPuzzle, renderPuzzle, reviewPuzzle } from './puzzle-desk.js';
 import { nextUnsent, canAdvance, advanceToEvent } from './desk-advance.js';
-import { BerlinPlaytest, CARGO_FAMILIES, FIXED_STEP, SHIFT_MODES, FULL_CITY_RULESETS, GEOGRAPHIC_RULESET, replayRun } from './game-berlin-playtest.js';
+import { BerlinPlaytest, CARGO_FAMILIES, FIXED_STEP, SHIFT_MODES, FULL_CITY_RULESET, FULL_CITY_RULESETS, GEOGRAPHIC_RULESET, replayRun } from './game-berlin-playtest.js';
 import { parcelStory } from './parcel-stories.js';
 import { Renderer } from './render.js';
 import { createSeed } from './rng.js';
@@ -15,7 +18,7 @@ import { loadInnerRing, loadBerlinCity } from './inner-ring-city.js';
 import { timingAdvice } from './playtest-advice.js';
 import { deskState, jobState } from './desk-state.js';
 import { bikeVisual, createBikeIconElement } from './bike-display.js';
-import { forecastBroadcast, previewKey, forecastLabel, adjustmentForecasts } from './broadcast-preview.js';
+import { forecastBroadcast, previewKey, forecastLabel } from './broadcast-preview.js';
 import { deskFocus } from './desk-focus.js';
 import { RadioDesk } from './radio-desk.js';
 import { renderRiderCards } from './rider-cards.js';
@@ -35,6 +38,7 @@ const radioDesk = new RadioDesk();
 const time = seconds => { const n = Math.max(0, Math.ceil(seconds)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
 const text = (selector, value) => { const el = $(selector), next = String(value); if (el.textContent !== next) el.textContent = next; };
 const dialogs = ['#intro', '#advanced-book', '#puzzle-book', '#help-dialog', '#sound-dialog', '#radio-log-dialog', '#rider-wellbeing-dialog', '#upgrade-dialog', '#review-dialog', '#postcard-dialog'];
+const upgrades = createUpgradeDesk({ choose: id => act({ type: 'upgrade', id }), onOpen: () => audio.cancel(), render });
 let radioWasPaused=true;
 let wellbeingWasPaused=true, wellbeingRiderId=null;
 let game, renderer, city, lastTime = performance.now(), accumulator = 0, lastUI = 0, lastLog = null;
@@ -232,6 +236,12 @@ function renderQueue() {
   $('#next-unsent').hidden = skip || !unsent || game.gameOver || Boolean(broadcastDraft)
     || (selected?.status === 'waiting' && !selected.called);
   if (unsent) text('#next-unsent','Next unsent · '+unsent.id.toUpperCase()+' ↗');
+  const follow = $('#follow-call');
+  follow.hidden = !selected?.called || Boolean(broadcastDraft) || game.gameOver || (!skip && !unsent);
+  if (!follow.hidden) {
+    follow.dataset.next = skip ? 'advance' : 'next-unsent';
+    text('#follow-call', skip ? 'Skip to event »' : 'Next unsent · ' + unsent.id.toUpperCase() + ' ↗︎');
+  }
   if(focus){
     focusButton.dataset.tone=focus.tone;focusButton.dataset.focus=focus.id;
     focusButton.dataset.job=focus.jobId??'';focusButton.dataset.rider=focus.riderId??'';focusButton.disabled=!focus.jobId&&!focus.riderId;
@@ -309,6 +319,7 @@ function renderSelection() {
   const forecast = broadcastDraft
     ? signals?.[broadcastDraft.channel] ?? forecastBroadcast(game, d, broadcastDraft.channel) : null;
   renderFirstCall(d,forecast);
+  renderOfferComparison(game, d, forecast, broadcastDraft?.arrivalId);
   $('#selection-empty').hidden = Boolean(d); $('#contract-detail').hidden = !d;
   $('#find-route').hidden=!d;
   if (!d) {
@@ -344,7 +355,7 @@ function renderSelection() {
     text('#parcel-note strong',parcel.title);
     text('#parcel-note span',parcel.detail);
   }
-  text('#selected-reward', `€${d.reward}`); text('#selected-pickup', d.pickupAddress); text('#selected-drop', d.dropoffAddress);
+  text('#selected-reward', `€${d.reward + (d.clientTip ?? 0)}`); text('#selected-pickup', d.pickupAddress); text('#selected-drop', d.dropoffAddress);
   text('#selected-time', state.terminal ? state.label : `${time(d.deadlineAt - game.elapsed)} until deadline`);
   text('#selected-distance', `${(d.plannedDistance / 100).toFixed(1)} km`);
   $('#selected-weight').hidden=!game.logistics;
@@ -403,7 +414,11 @@ function renderSelection() {
     estimate.dataset.likely = String(Boolean(signals?.[channel].rider));
     setWithin(button,'strong',previewing?action+(previewChanged?'':' ↗'):label);
     setWithin(button,'small',`${live?'On air · ':''}${previewing?label+' · ':''}${slots}`);
-    button.setAttribute('aria-describedby',previewing?'forecast-state forecast-rider forecast-detail forecast-confirm':'radio-effect');
+    const description = previewing
+      ? 'forecast-state forecast-rider forecast-detail forecast-confirm offer-insight'
+      : 'radio-effect offer-insight';
+    const comparison = d.specialRun ? (previewing && innerWidth > 850 ? ' preview-comparison' : ' offer-comparison') : '';
+    button.setAttribute('aria-describedby', description + comparison);
     const name = {open:'Broadcast OPEN to all riders',local:'Broadcast LOCAL to nearby riders',priority:'Broadcast PRIORITY for more attention'}[channel];
     button.setAttribute('aria-label', `${action}: ${name} · ${slots}${live?' · on air':''}${hint ? '. Estimate ' + hint.replace(' +', ', time to spare ') : ''}`);
   }
@@ -422,10 +437,10 @@ function renderSelection() {
   text('#client-call',d.extended?'Client extension agreed':extension.available?`Ask for +${Math.round(extension.seconds)}s · fee −€${extension.fee}`:'Call client for more time');
   text('#client-call-detail',d.extended?`+${Math.round(d.deadlineAdded??0)}s agreed; fee reduced by €${d.feeConcession??0}.`:extension.available?`One time. Fee €${d.reward} → €${extension.newReward}. More time, less pay; no rider is assigned.`:extension.reason);
   const channel = broadcastDraft?.channel ?? d.channel ?? 'open';
+  const changes = renderOfferInsight(game, d, signals, channel, extension);
   const options = $('#adjustment-estimates');
-  options.hidden = !signals || !$('#offer-options').open || !signals[channel].available;
+  options.hidden = !changes || !$('#offer-options').open;
   if (!options.hidden) {
-    const changes = adjustmentForecasts(game, d, channel, extension);
     options.hidden = !changes.bonus && !changes.extension;
     text('#adjustment-channel', {open:'All riders',local:'Nearby',priority:'Priority'}[channel] + ' · estimated buffer');
     for (const [key, value] of Object.entries({ current: signals[channel], ...changes })) {
@@ -442,6 +457,7 @@ function renderFirstCall(job,forecast) {
   coachPrompt=game.puzzle ? null : firstShiftCoach(game,{draft:broadcastDraft,selectedJob:job,feasibility,forecast});
   $('#first-call-coach').hidden=!coachPrompt;
   for(const el of document.querySelectorAll('.coach-target'))el.classList.remove('coach-target');
+  renderMobileOfferCue(coachPrompt);
   if(!coachPrompt)return;
   $('#first-call-coach').dataset.step=coachPrompt.step;
   text('#first-call-eyebrow',coachPrompt.step==='riding'?'ON THE ROAD':'FIRST CALL');
@@ -450,7 +466,6 @@ function renderFirstCall(job,forecast) {
   button.textContent='Open this offer ↗';
   const target=coachPrompt.action==='start'?$('#pause'):coachPrompt.action==='preview'?$('[data-radio="open"]'):coachPrompt.action==='confirm'?$(`[data-radio="${broadcastDraft?.channel??'open'}"]`):null;
   target?.classList.add('coach-target');
-  if(innerWidth<=850&&['select','preview','confirm'].includes(coachPrompt.action))$('.mobile-desk-nav a[href="#contract-title"]')?.classList.add('coach-target');
 }
 $('#first-call-action').addEventListener('click',()=>{
   if(coachPrompt?.action==='select')select(coachPrompt.jobId);
@@ -460,7 +475,7 @@ function renderBroadcastPreview(d,forecast) {
   const panel=$('#broadcast-preview');panel.hidden=!broadcastDraft;
   if(!broadcastDraft)return;
   const row=forecast.rows.find(item=>item.rider.id===forecast.rider?.id);
-  const changed=previewKey(d,broadcastDraft.channel,forecast)!==broadcastDraft.key;
+  const changed=previewKey(d,broadcastDraft.channel,forecast,game)!==broadcastDraft.key;
   panel.dataset.changed=String(changed);
   text('#forecast-state',d.called?'PREVIEW · CHANGE NOT SENT':'PREVIEW · NOT SENT');
   text('#forecast-rider',forecast.rider?`${forecast.rider.name} · ${bikeVisual(forecast.rider).label}`:'No likely volunteer');
@@ -520,23 +535,16 @@ function renderItinerary(root,itinerary,selectedJob) {
 function previewOrBroadcast(channel) {
   const d=game?.deliveryById(game.selectedDeliveryId);
   if(!d||d.status!=='waiting'||game.gameOver)return;
-  const forecast=forecastBroadcast(game,d,channel),key=previewKey(d,channel,forecast);
+  const forecast=forecastBroadcast(game,d,channel),key=previewKey(d,channel,forecast,game);
   if(broadcastDraft?.key===key){act({type:'radio',jobId:d.id,channel});return;}
   broadcastDraft={jobId:d.id,channel,key};
+  $('#follow-call').hidden=true;
+  if (innerWidth <= 850) return revealMobilePreview(renderSelection);
   renderSelection();
-  const panel=$('#broadcast-preview');
-  if(innerWidth<=850){
-    // Keep the volunteer's identity below both sticky controls. A tall preview
-    // may need scrolling, but its first line must never open under the radio.
-    const inset=$('.desk-toolbar').getBoundingClientRect().height+$('.radio-choices').getBoundingClientRect().height+12;
-    window.scrollTo({top:Math.max(0,panel.getBoundingClientRect().top+window.scrollY-inset),behavior:'instant'});
-  }else {
-    // Keep the second press under the pointer. Only scroll when even
-    // the rider's name would be below the visible part of the panel.
-    const bottom=$('.details-panel').getBoundingClientRect().bottom;
-    if($('#forecast-rider').getBoundingClientRect().bottom > bottom-8)
-      $('#forecast-detail').scrollIntoView({block:'nearest',behavior:'instant'});
-  }
+  // Keep the second press under the pointer while the rider is visible.
+  const bottom = $('.details-panel').getBoundingClientRect().bottom;
+  if ($('#forecast-rider').getBoundingClientRect().bottom > bottom - 8)
+    $('#forecast-rider').scrollIntoView({block:'nearest',behavior:'instant'});
 }
 
 function renderDecisions(d, signal) {
@@ -608,7 +616,7 @@ function showReview() {
     strong.textContent = value; small.textContent = label; box.append(strong, small); stats.append(box);
   }
   text('#result-rider', `${review.topRider} completed ${review.topDeliveries} deliveries.`);
-  text('#result-flow', `Best flow: ${game.bestChain} deliveries in a row without a miss.`+(game.refined?` ${review.clientExtensions} client extensions · €${review.feesConceded} in fee concessions · €${review.bonusesPaid} in bonuses.`:''));
+  text('#result-flow', (game.clientTips ? `€${review.tipsEarned} in customer tips. ` : '') + `Best flow: ${game.bestChain} deliveries in a row without a miss.`+(game.refined?` ${review.clientExtensions} client extensions · €${review.feesConceded} in fee concessions · €${review.bonusesPaid} in bonuses.`:''));
   text('#result-lesson', teamLeft?'Watch who is between tours. Offer suitable work across the team, and consider a personal invitation before a waiting rider loses patience. Only actual acceptance cancels a departure warning.':review.lesson);
   const timeline = $('#result-timeline'); timeline.replaceChildren();
   postcards.review(game);
@@ -633,7 +641,7 @@ function showReview() {
 function render() {
   const end = game.config.arrivals + game.config.closing, phase = game.phase();
   const status = deskState(game);
-  text('#desk-state', status.label); $('#desk-state').dataset.state = status.id;
+  text('#desk-state', game.upgradePending ? 'Paused' : status.label); $('#desk-state').dataset.state = status.id;
   text('#reputation', Math.ceil(game.reputation)); $('#rep-meter').value = game.reputation;
   text('#cash', `€${game.cash}`); text('#radio-count', `${game.radioUsed()} / ${game.radioSlots}`);
   const freeSlots = game.radioSlots - game.radioUsed();
@@ -656,7 +664,7 @@ function render() {
   else if (game.advanced) text('#delivery-target', earningsLabel(netEarnings(game)) + ' / €' + game.advanced.goal + ' net');
   else text('#delivery-target', `${game.completed} / ${game.config.target} delivered`);
   text('#clock', time(end - game.elapsed)); $('#shift-progress').max = end; $('#shift-progress').value = game.elapsed;
-  text('#pause', game.gameOver ? 'Shift finished' : game.paused ? game.tick === 0 ? 'Start shift' : 'Resume' : 'Pause');
+  text('#pause', game.gameOver ? 'Shift finished' : game.upgradePending ? 'Upgrade' : game.paused ? game.tick === 0 ? 'Start shift' : 'Resume' : 'Pause');
   $('#pause').disabled = game.gameOver; text('#speed', `${game.speed}×`); $('#speed').disabled = game.gameOver;
   text('#seed-label', game.puzzle ? game.puzzle.name+' · 1 minute' : game.advanced ? game.advanced.name+' · 5 minutes' : game.mode === 'training' ? '3-minute first shift' : '9-minute full shift');
   text('#session-identity', `Shift ${game.seed} · ${game.ruleset}`);
@@ -677,16 +685,7 @@ function render() {
   for (const d of game.activeDeliveries()) if (d.status === 'waiting') {const value=game.deliveryFeasibility(d);feasibility.set(d.id,value);estimates.set(d.id,timingAdvice(value));}
   renderQueue(); renderTeam(); renderSelection();
   postcards.update(game);
-  if (game.upgradePending && !dialogs.some(id => $(id).open)) {
-    audio.cancel();
-    const list = $('#upgrade-list'); list.replaceChildren();
-    for (const upgrade of game.getUpgradeChoices()) {
-      const button = document.createElement('button'), name = document.createElement('strong'), desc = document.createElement('small');
-      name.textContent = upgrade.title; desc.textContent = upgrade.desc; button.append(name, desc);
-      button.addEventListener('click', () => { act({ type: 'upgrade', id: upgrade.id }); $('#upgrade-dialog').close(); render(); }); list.append(button);
-    }
-    $('#upgrade-dialog').showModal();
-  }
+  upgrades.update(game, dialogs.some(id => $(id).open));
   if (game.gameOver && !$('#review-dialog').open && !$('#intro').open && !$('#postcard-dialog').open) { if ($('#upgrade-dialog').open) $('#upgrade-dialog').close(); showReview(); }
   // The simulation caps its log at 300 entries; an array-length cursor stalls
   // when old entries roll off. Object identity keeps presentation on new events.
@@ -700,9 +699,10 @@ function render() {
     const job=game.deliveryById(event.deliveryId);
     if(event.action==='complete'&&job){
       const rider=game.couriers.find(c=>c.name===event.rider);$('#delivery-receipt').style.setProperty('--courier',rider?.color??'#367b69');
-      text('#receipt-title',`${event.rider} · ${job.id.toUpperCase()}`);text('#receipt-address',job.dropoffAddress);text('#receipt-result',`+€${job.reward} · ${Math.round(event.quality*100)}% of the time window left`);receiptUntil=performance.now()+5000;
+      text('#receipt-title',`${event.rider} · ${job.id.toUpperCase()}`);text('#receipt-address',job.dropoffAddress);text('#receipt-result',job.clientTip ? `€${job.reward} + €${job.clientTip} customer tip!` : `+€${job.reward} · ${Math.round(event.quality*100)}% of the time window left`);receiptUntil=performance.now()+5000;
     }
-    if(event.action==='pass')text('#advance-status',event.deliveryId.toUpperCase()+' passed · no reputation lost');
+    if(event.action==='pass')text('#advance-status',event.deliveryId.toUpperCase() + (job?.clientClosed
+      ? ' closed · other route booked' : ' passed · no reputation lost'));
     if(sound&&!document.hidden&&event.at>=liveAfter){
       const rider=game.couriers.find(c=>c.name===event.rider);
       const edge=event.action.startsWith('event-')&&game.visualEdges.find(e=>e.streetName===event.place);
@@ -730,6 +730,7 @@ function frame(now) {
         if (job && (game.puzzle || job.specialRun) && !game.gameOver) {
           accumulator = 0;
           game.dispatch({type:'pause',paused:true});
+          if (broadcastDraft && job.specialRun) broadcastDraft.arrivalId = job.id;
           if (!broadcastDraft) {
             select(job.id, true);
             if (job.specialRun) revealSpecials();
@@ -749,7 +750,7 @@ function frame(now) {
 }
 
 document.querySelectorAll('[data-radio]').forEach(button => button.addEventListener('click', () => previewOrBroadcast(button.dataset.radio)));
-$('#cancel-preview').addEventListener('click',()=>{broadcastDraft=null;renderSelection();});
+$('#cancel-preview').addEventListener('click',()=>{broadcastDraft=null;renderQueue();renderSelection();});
 $('#preferred-rider').addEventListener('change',event=>act({type:'prefer',jobId:game.selectedDeliveryId,riderId:event.target.value||null}));
 function showNextUnsent() {
   const jobs = game.activeDeliveries().filter(job => job.status==='waiting' && !job.called);
@@ -764,9 +765,31 @@ function showNextUnsent() {
   }
 }
 $('#next-unsent').addEventListener('click',showNextUnsent);
+$('#follow-call').addEventListener('click', event => {
+  const action = $('#' + event.currentTarget.dataset.next);
+  if (action && !action.hidden) action.click();
+});
 function revealSpecials() {
   if (innerWidth <= 850) scrollDeskTarget($('#work-title'));
   else $('.work-panel').scrollTop = 0;
+}
+for (const id of ['#offer-comparison', '#preview-comparison', '#arrival-notice']) {
+  $(id).addEventListener('click', () => {
+    const target = $(id).dataset.job;
+    if (id === '#arrival-notice') {
+      select(target);
+      return;
+    }
+    const option = Array.from($('#special-choices').children).find(button => button.dataset.job === target);
+    if (option && !$('#special-board').hidden) {
+      revealSpecials();
+      option.focus({preventScroll:true});
+    } else {
+      const row = cards.get(target)?.querySelector('.job-select');
+      row?.focus({preventScroll:true});
+      row?.scrollIntoView({block:'center'});
+    }
+  });
 }
 $('#advance').addEventListener('click', () => {
   if (broadcastDraft || document.hidden || document.querySelector('dialog[open]')) return;
@@ -810,7 +833,7 @@ $('#pass-offer').addEventListener('click', () => {
 $('#withdraw').addEventListener('click', () => act({ type: 'radio', jobId: game.selectedDeliveryId, channel: 'off' }));
 $('#bonus').addEventListener('click', () => act({ type: 'bonus', jobId: game.selectedDeliveryId }));
 $('#client-call').addEventListener('click', () => act({ type: 'client-call', jobId: game.selectedDeliveryId }));
-$('#pause').addEventListener('click', () => act({ type: 'pause', paused: !game.paused }));
+$('#pause').addEventListener('click', () => game.upgradePending ? upgrades.open() : act({ type: 'pause', paused: !game.paused }));
 $('#speed').addEventListener('click', () => act({ type: 'speed', speed: game.speed === 1 ? 2 : 1 }));
 function setSound(enabled){sound=audio.setEnabled(enabled);text('#sound',sound?'Sound on':'Sound off');$('#sound').setAttribute('aria-pressed',String(sound));text('#studio-toggle',sound?'Mute sound':'Enable sound');text('#sound-status',enabled&&!sound?'Audio is unavailable in this browser. The desk remains fully playable.':sound?'Sound on. Rider previews and event cues use the same original score.':'Muted. Every event is still shown visually.');}
 $('#sound').addEventListener('click',()=>setSound(!sound));
@@ -872,7 +895,7 @@ function updateSetupBrief() {
   if (shared && game.advanced) {
     $('#locality-note').hidden = true;
     const area = city.regions.find(region => region.id === game.startRegion).name;
-    text('.setup-intro', area + ' · ' + shared.brief + ' Net is delivered fees minus bonuses. Gold at €' + shared.gold + '.');
+    text('.setup-intro', area + ' · ' + shared.brief + (shared.clientTips ? ' Net includes fees and tips, less rider bonuses. Gold at €' : ' Net is delivered fees minus bonuses. Gold at €') + shared.gold + '.');
     text('#prepare-shift', `Play 5 minutes · €${shared.goal} net ↗`);
     return;
   }
@@ -888,7 +911,8 @@ function updateSetupBrief() {
   $('#shift-length').options[1].textContent=`9 minutes · ${targets[1]} deliveries`;
   const mode=$('#shift-length').value;$('#prepare-shift').dataset.start=mode;
   text('#prepare-shift',`Open the ${mode==='training'?'3':'9'}-minute desk ↗`);
-  renderSetupStamps(mode,targets[mode==='training'?0:1]);
+  const ruleset = preparingFresh && game.fullCity ? FULL_CITY_RULESET : game.ruleset;
+  renderSetupStamps(mode, targets[mode==='training'?0:1], ruleset);
   const split = game.fullCity && $('#start-region').value === 'citywide';
   $('#locality-note').hidden = !split;
   if (split) text('#locality-note', '9 minutes · one rider each in Mitte, Spandau and Köpenick.');
@@ -1042,9 +1066,8 @@ let navFrame=0;
 function scrollDeskTarget(target,behavior='instant'){
   // Scroll the document explicitly: scrollIntoView can lose the offset when
   // the canvas lives inside its clipped map surface.
-  const coach = $('#first-call-coach');
-  if (target.id === 'contract-title' && !coach.hidden) target = coach;
-  const top=target.getBoundingClientRect().top+window.scrollY-$('.desk-toolbar').getBoundingClientRect().height-8;
+  const inset = $('.desk-toolbar').getBoundingClientRect().height + 8;
+  const top = (target.id === 'contract-title' ? mobileOfferTop(target) : target.getBoundingClientRect().top) + window.scrollY - inset;
   window.scrollTo({top:Math.max(0,top),behavior});
 }
 function syncPanelNavigation(){
@@ -1117,6 +1140,16 @@ window.addEventListener('keydown', event => {
   // require a new key press, even when the preview updates under focus.
   if ((radio || event.target.id === 'advance') && event.repeat && event.key === 'Enter') event.preventDefault();
   if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.('input,textarea,select,[contenteditable=true]') || dialogs.some(id => $(id).open)) return;
+  if (['1', '2', '3'].includes(event.key) && !event.shiftKey && !document.querySelector('dialog[open]')) {
+    const button = document.querySelectorAll('[data-radio]')[Number(event.key) - 1];
+    if (!button.disabled && button.getClientRects().length) {
+      event.preventDefault();
+      button.focus({preventScroll:true});
+      button.scrollIntoView({block:'nearest',behavior:'instant'});
+      button.click();
+    }
+    return;
+  }
   if (!broadcastDraft && !event.shiftKey && !document.querySelector('dialog[open]')) {
     if (event.key === 'n') {event.preventDefault();showNextUnsent();return;}
     if (event.key === 'j' && !$('#advance').hidden) {event.preventDefault();$('#advance').click();return;}
@@ -1150,7 +1183,7 @@ window.addEventListener('keydown', event => {
     return;
   }
   if (event.key === ' ' && event.target.closest?.('button,a,summary')) return;
-  if (event.key === ' ') { event.preventDefault(); act({ type: 'pause', paused: !game.paused }); }
+  if (event.key === ' ') { event.preventDefault(); $('#pause').click(); }
   if (event.key === '+' || event.key === '=') zoom(1.2);
   if (event.key === '-') zoom(1 / 1.2);
   if (event.key === '0') $('#fit-map').click();

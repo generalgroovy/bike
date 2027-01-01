@@ -1,0 +1,28 @@
+/* Keep the radio strip stable when specific advice replaces its general hint. */
+#job-actions:has(#offer-insight:not([hidden])) #radio-effect { display: none; }
+#offer-insight {
+  margin: 6px 0;
+  color: #724a13;
+  font-size: 11px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+#invitation-insight {
+  margin: 0 0 10px;
+  padding: 0 10px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+#invitation-insight dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 6px;
+  margin: 5px 0 0;
+}
+#invitation-insight dd {
+  margin: 0;
+  color: #26574a;
+  font-weight: 650;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

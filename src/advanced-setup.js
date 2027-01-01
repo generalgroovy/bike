@@ -20,7 +20,7 @@ function openBook(album, start) {
   book.innerHTML = `
     <span class="eyebrow">SEND IT · 5 MINUTES EACH</span>
     <h2 id="advanced-title">Advanced shifts</h2>
-    <p>Mix regular jobs with special offers. Net is fees minus bonuses, excluding your €10 starting budget.</p>
+    <p>Mix regular jobs with special offers. Earn fees and customer tips. Rider bonuses cost you money. Your €10 starting budget is separate.</p>
     <div id="advanced-choices"></div>
     <button id="close-advanced" class="text-button">Back to shifts</button>`;
   for (const shift of ADVANCED_SHIFTS) {

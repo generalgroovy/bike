@@ -1,6 +1,7 @@
 import { Camera } from './camera.js';
 import { drawBackdrop,drawMap } from './render-map.js';
 import { drawEntities } from './render-entities.js';
+import { prepareOfferTour,offerBounds } from './render-offer.js';
 import { loadBerlinRuntime } from './berlin-runtime.js';
 import { mapZoomBand,mapZoomRank } from './map-zoom.js';
 import { drawGeographicMap } from './render-geographic.js';
@@ -68,6 +69,21 @@ export class Renderer extends Camera{
       .catch(()=>{if(this.disposed)return;this.berlinRuntimeState='fallback';this.updateMapSource();});
   }
   dispose(){this.disposed=true;this.runtimeAbort?.abort();this.layoutObserver?.disconnect();}
+  setOfferPreview(rider,job,forecast){
+    this.offerTour=prepareOfferTour(this.game,rider,job,forecast,this.offerTour);
+    return !!this.offerTour;
+  }
+  get offerPreview(){
+    const tour=this.offerTour;
+    return tour&&tour.revision===this.game.routingRevision&&tour.job.status==='waiting'&&
+      tour.job.id===this.game.selectedDeliveryId?tour:null;
+  }
+  focusOfferPreview(){
+    const tour=this.offerPreview;
+    if(!tour)return false;
+    this.focusBounds(offerBounds(tour));
+    return true;
+  }
   detailBand(){const band=mapZoomBand(this.zoom);return mapZoomRank(this.minimumMapBand??'overview')>mapZoomRank(band)?this.minimumMapBand:band;}
   updateMapSource(){
     if(this.disposed)return;

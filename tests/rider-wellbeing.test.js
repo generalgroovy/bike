@@ -7,7 +7,7 @@ import { BerlinPlaytest, FIXED_STEP, replayRun } from '../src/game-berlin-playte
 import { WELLBEING } from '../src/rider-wellbeing.js';
 
 const city = decodeInnerRing(JSON.parse(readFileSync(new URL('../generated/berlin-city.json', import.meta.url))));
-const make = options => new BerlinPlaytest({ city, seed: 'WELLBEING-TEST', ...options });
+const make = options => new BerlinPlaytest({ city, seed: 'WELLBEING-TEST', ruleset: 'berlin-dispatch-v8', ...options });
 const closeTo = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, `${a} should equal ${b}`);
 function clearWork(g) {
   for (const d of g.deliveries) d.status = 'completed';

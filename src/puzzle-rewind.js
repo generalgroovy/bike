@@ -19,3 +19,15 @@ export function rewindPuzzle(game, jobId, city) {
   restored.selectedDeliveryId = jobId;
   return restored;
 }
+
+// A special can be deliberately ignored. Remember its arrival rather than
+// the first associated action so even a skipped opportunity can be retried.
+export function rewindRun(game, runId, city) {
+  const run = game.gameOver && game.opportunities?.find(r => r.id === runId);
+  if (!run || run.tick >= game.tick) return null;
+  const record = game.exportRun();
+  const restored = replayRun({ ...record, ticks:run.tick, actions:record.actions.slice(0, run.actionCount) }, { city });
+  if (!restored.paused) restored.dispatch({type:'pause',paused:true});
+  restored.selectedDeliveryId = run.jobs[0].jobId;
+  return restored;
+}

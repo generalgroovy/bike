@@ -1,10 +1,13 @@
+import { remainingOffers } from './shift-opportunities.js';
 import { CityAddressIndex } from './city-address-index.js';
 import { RIDER_BIKES } from './playtest-logistics.js';
 
 // v7 changes demand, not rider autonomy. A service area can attract another
 // customer, but a generated offer never reserves a rider or a place in a tour.
 export function demandCapacity(game) {
-  const waiting = game.activeDeliveries().filter(d => d.status === 'waiting');
+  // An optional job is not a commitment. Leaving it off air must not
+  // starve the ordinary queue while the player waits for the return pickup.
+  const waiting = game.activeDeliveries().filter(d => d.status === 'waiting' && !d.specialRun);
   const riders = game.couriers.map(rider => {
     const jobs = game.riderJobs(rider), profile = RIDER_BIKES[rider.bikeType];
     const lastJob = jobs.at(-1), endpoint = lastJob && game.nodeById(lastJob.dropoffId);
@@ -59,11 +62,17 @@ export function installPlaytestDemand(Type) {
       return oldSpawn.call(this, options);
     const capacity = demandCapacity(this), limit = this.mode === 'training' ? 3 : 4;
     if (this.closing || this.gameOver || capacity.waiting >= limit) return false;
+    if (this.schedule && this.activeDeliveries().length + remainingOffers(this).length >= this.config.maxQueue) return false;
     const candidates = capacity.riders.filter(row => row.room > 0)
       .sort((a, b) => a.nearby - b.nearby || a.jobs.length - b.jobs.length ||
         (this.deliverySerial + Number(a.rider.id.slice(1))) % 3 - (this.deliverySerial + Number(b.rider.id.slice(1))) % 3);
     if (!candidates.length) return false;
-    const row = candidates[0], bike = RIDER_BIKES[row.rider.bikeType];
+    // Keep ordinary work within reach of a smaller bike while a special
+    // competes for heavy capacity. Brian may still choose either offer.
+    const lighter = candidates.find(row => row.rider.bikeType !== 'cargo');
+    const row = this.advanced ? lighter : candidates[0];
+    if (!row) return false;
+    const bike = RIDER_BIKES[row.rider.bikeType];
     const types = this.mode === 'training' && this.completed < 1 ? ['document'] : bike.acceptedTypes;
     const typeKey = this.rng.pick(types);
     // Early collection windows still recur; an additional load must leave

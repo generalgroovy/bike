@@ -1,6 +1,6 @@
 // Device-only presentation state stays outside the deterministic replay schema.
 // Merely viewing a desk or switching tabs can generate pause actions at tick 0.
-const commitments = new Set(['radio', 'prefer', 'bonus', 'client-call']);
+const commitments = new Set(['radio', 'prefer', 'bonus', 'client-call', 'pass']);
 
 export function hasProgress(record, cityId) {
   return record?.city === cityId && !record.review?.outcome &&

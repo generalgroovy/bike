@@ -14,7 +14,8 @@ export function canAdvance(game) {
   // Leaving an offer untouched is a deliberate move in a puzzle.
   if (game.puzzle) return game.tick > 0 || game.calledDeliveries().length > 0;
   if (game.radioSlots > 0 && game.radioUsed() >= game.radioSlots) return true;
-  return !nextUnsent(game) && (game.tick > 0 || game.calledDeliveries().length > 0);
+  const required = game.activeDeliveries().some(job => job.status === 'waiting' && !job.called && !job.specialRun);
+  return !required && (game.tick > 0 || game.calledDeliveries().length > 0);
 }
 
 /** Run ordinary ticks, recording only genuine pause transitions. The wall

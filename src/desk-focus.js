@@ -35,6 +35,7 @@ export function deskFocus(game, feasibility = new Map()) {
 
   // Surface a decision that is still available before passive status or praise.
   const tight = waiting.find(d => {
+    if (d.specialRun && !d.called) return false;
     const best = feasibility.get(d.id)?.best;
     return best && best.margin <= 12;
   });
@@ -48,16 +49,16 @@ export function deskFocus(game, feasibility = new Map()) {
   if (full && waiting.some(d => !d.called)) return focus('radio-full', 'watch', 'The radio is full',
     'Inspect a live call to withdraw it, or wait for a rider to accept.', waiting.find(d => d.called)?.id ?? waiting[0].id);
 
-  const stranded = waiting.find(d => !feasibility.get(d.id)?.best && feasibility.has(d.id) && d.deadlineAt - game.elapsed <= 25);
+  const stranded = waiting.find(d => !d.specialRun && !feasibility.get(d.id)?.best && feasibility.has(d.id) && d.deadlineAt - game.elapsed <= 25);
   if (stranded) return focus(`no-fit:${stranded.id}`, 'watch', `${label(stranded)} · no route fits now`,
     'Inspect rider limits and the client extension. A bonus cannot fix cargo capacity.', stranded.id);
 
   const pair = waiting.map(d => ({ d, match: feasibility.get(d.id)?.candidates?.find(c => c.mode === 'on the way') }))
-    .find(({ d, match }) => !d.called && match);
+    .find(({ d, match }) => !d.specialRun && !d.called && match);
   if (pair) return focus(`pair:${pair.d.id}:${pair.match.rider.id}`, 'opportunity', `A detour worth a look`,
     `${pair.match.rider.name} could fit ${label(pair.d)} along the way. Compare the effect on their first delivery.`, pair.d.id, 'opportunity');
 
-  const scheduled = waiting.find(d => !d.called && d.deliverAfter > game.elapsed && feasibility.get(d.id)?.best);
+  const scheduled = waiting.find(d => !d.specialRun && !d.called && d.deliverAfter > game.elapsed && feasibility.get(d.id)?.best);
   if (scheduled) return focus(`window:${scheduled.id}`, 'opportunity', 'Collect now, deliver later',
     `${label(scheduled)} opens in ${seconds(scheduled.deliverAfter - game.elapsed)}. Carrying it early uses load space.`, scheduled.id);
 
@@ -75,6 +76,11 @@ export function deskFocus(game, feasibility = new Map()) {
 
   if (waiting.some(d => d.called)) return focus('on-air', 'calm', game.paused ? 'Calls ready · clock stopped' : 'The riders are choosing',
     game.paused ? 'Start or resume to hear their replies.' : 'Each rider compares every live offer. Acceptance frees its radio slots.', waiting.find(d => d.called).id);
+  if (game.closing && game.advanced) {
+    const gap = game.advanced.goal - (game.cash - game.startingCash);
+    return focus('closing', gap > 0 ? 'watch' : 'calm', gap > 0 ? '€' + gap + ' to reach the goal' : 'Protect your earnings',
+      'No new arrivals. Finish the remaining jobs before the desk closes.', jobs[0]?.id ?? null);
+  }
   if (game.closing) return focus('closing', remaining ? 'watch' : 'calm', remaining ? `${remaining} more to reach the target` : 'Bring the last parcels home',
     'No new arrivals. Every unfinished job still needs its delivery.', jobs[0]?.id ?? null);
   if (remaining === 1) return focus('one-more', 'opportunity', 'One delivery from the target', 'Keep the remaining promises too; missed deadlines still count.', jobs[0]?.id ?? null);

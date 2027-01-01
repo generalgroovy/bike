@@ -4,7 +4,7 @@ const prompt = (step, title, detail, action = null, jobId = null) => ({ step, ti
 const label = job => String(job.id).toUpperCase();
 
 function offerCoach(job, draft, forecast) {
-  if (draft?.jobId !== job.id) return prompt('preview', 'First, a quiet look', `${label(job)} is off-air. Click All riders once to inspect the likely rider, finish buffer and load. Nothing is sent yet.`, 'preview', job.id);
+  if (draft?.jobId !== job.id) return prompt('preview', 'First, a quiet look', `Choose All riders to preview ${label(job)}. Nothing is sent yet.`, 'preview', job.id);
   if (forecast && previewKey(job, draft.channel, forecast) !== draft.key) return prompt('review', 'The outlook moved', 'The radio is unchanged. Click the same option to refresh the preview, then review it before sending.', 'confirm', job.id);
   if (forecast && (!forecast.rider || forecast.rider.offDuty)) {
     if (forecast.available === false) return prompt('no-fit', 'The radio is full', 'Withdraw another call or wait for a rider to accept it. This preview has not changed any live call.', null, job.id);

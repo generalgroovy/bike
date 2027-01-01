@@ -18,9 +18,11 @@ export function mobileOfferTop(title) {
   const actions = $('#job-actions');
   if (!actions.getClientRects().length || actions.dataset.preview === 'true'
       || (!coach.hidden && coach.dataset.step === 'select')) return start;
-  // On short screens reveal the entire channel row above the fixed shortcuts.
+  // Leave room for the preview label, rider and a wrapped channel label.
+  // Reserve it before the tap so the confirmation stays under the finger.
   const room = bottomEdge() - topEdge();
-  return Math.max(start, $('.radio-choices').getBoundingClientRect().bottom - room);
+  const previewSpace = Math.min(76, room / 4);
+  return Math.max(start, $('.radio-choices').getBoundingClientRect().bottom + previewSpace - room);
 }
 
 export function revealMobilePreview(render) {

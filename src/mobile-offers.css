@@ -6,12 +6,29 @@
   }
 }
 
-/* Keep the actual first-call instruction and the three channels together.
-   The instruction already identifies the job as off air. */
-@media (max-width:850px) and (max-height:660px) {
-  #first-call-coach:is([data-step=preview],[data-step=confirm]) { margin-bottom:0; }
-  #first-call-coach:is([data-step=preview],[data-step=confirm]) :is(.eyebrow,strong),
-  #first-call-coach[data-step=preview]:not([hidden]) ~ #contract-detail .selected-status { display:none; }
+/* The first call needs its instructions, all three channels and the rider
+   preview on screen together, even when a wider fallback font wraps. */
+@media (max-width:850px) and (max-height:700px) {
+  .contract-section:has(#first-call-coach:not([hidden]):is([data-step=preview],[data-step=confirm])) {
+    display:grid;
+    grid-template-columns:auto minmax(0,1fr) auto;
+    align-items:center;
+    column-gap:10px;
+
+    #first-call-coach { grid-column:1/-1; margin-bottom:0; }
+    #first-call-coach :is(.eyebrow,strong) { display:none; }
+    #first-call-detail { min-height:2lh; text-wrap:balance; display:grid; align-content:center; }
+    .selection-heading, #contract-detail { display:contents; }
+    .selection-heading > div { grid-area:2 / 1; }
+    #contract-title { font-size:19px; }
+    #find-route { grid-area:2 / 3; min-width:44px; }
+    #contract-detail > * { grid-column:1/-1; min-width:0; }
+    #contract-detail > .contract-top { grid-area:2 / 2; margin:0; }
+    .contract-top > strong { font-size:20px; }
+    #contract-detail:not(:has([data-radio][aria-pressed=true])) .selected-status { display:none; }
+    #parcel-note { margin:2px 0 6px; font-size:12px; }
+    #selected-state { margin:0; }
+  }
 }
 
 @media (max-width:850px) and (max-height:620px) {

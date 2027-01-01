@@ -40,9 +40,10 @@ class MobileOffersAcceptance(unittest.TestCase):
         row = page.locator('.radio-choices').bounding_box()
         self.assertGreaterEqual(rider['y'], row['y'] + row['height'])
         self.assertLessEqual(rider['y'] + rider['height'], nav['y'])
+        target = button.bounding_box()
         self.assertTrue(button.evaluate(
             '(button, [x, y]) => button.contains(document.elementFromPoint(x, y))', [x, y]),
-            'The first tap displaced Send call from under the finger')
+            f'Send call moved away from {(x, y)} on {page.viewport_size}: {box} to {target}')
         return x, y
 
     def test_map_shortcut_exposes_the_first_call_even_on_a_short_screen(self):
@@ -51,14 +52,18 @@ class MobileOffersAcceptance(unittest.TestCase):
         expect(page.locator('#game-canvas')).to_be_in_viewport()
         link = page.locator('.mobile-desk-nav a[href="#contract-title"]')
         before = self.dispatch_snapshot()
-        for width, height in [(320, 568), (390, 750)]:
+        # A wider system font used to push the second tap below Send call.
+        for width, height, font in [(320, 568, ''), (320, 568, 'DejaVu Sans, monospace'), (390, 750, '')]:
             page.set_viewport_size({'width': width, 'height': height})
+            page.evaluate('font => document.documentElement.style.fontFamily = font', font)
             expect(link).to_have_text('Offer D0')
             link.tap()
             coach = page.locator('#first-call-detail').bounding_box()
             self.assertGreaterEqual(coach['y'], page.locator('.desk-toolbar').bounding_box()['height'])
             self.assertEqual(self.dispatch_snapshot(), before)
             point = self.preview_with_finger()
+            coach = page.locator('#first-call-detail').bounding_box()
+            self.assertGreaterEqual(coach['y'], page.locator('.desk-toolbar').bounding_box()['height'])
             if width == 320:
                 page.locator('#cancel-preview').tap()
         page.touchscreen.tap(*point)

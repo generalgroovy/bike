@@ -12,7 +12,7 @@ export class RadioDesk {
   constructor(root=document) { this.root=root; this.reset(); }
   node(id) { return this.root.querySelector(id); }
   reset() { this.history=[];this.current=null;this.until=0;this.phases=new Map();this.seen=new WeakSet();this.serial=0;this.render(); }
-  observe(game,events) {
+  observe(game,events,{ liveFrom = -Infinity } = {}) {
     const exchanges=events.filter(event=>{
       if(this.seen.has(event))return false;this.seen.add(event);return true;
     }).map(event=>conversationFor(game,event)).filter(Boolean);
@@ -33,7 +33,10 @@ export class RadioDesk {
     // Direct player actions answer immediately; simultaneous field reports favor
     // outcomes over arrivals. Opening parcels stay in the log, off the map.
     const direct=new Set(['call','channel','prefer','sweeten','client-call','uncall','radio-denied']);
-    const candidates=exchanges.filter(e=>e&&!(e.action==='spawn'&&game.elapsed===0));
+    // A skip may span several pickups. Keep history but never announce
+    // old events as if they were happening at the new clock position.
+    if(this.current && this.current.at < liveFrom)this.current=null;
+    const candidates=exchanges.filter(e=>e&&e.at>=liveFrom&&!(e.action==='spawn'&&game.elapsed===0));
     candidates.sort((a,b)=>(direct.has(b.action)?10:b.priority)-(direct.has(a.action)?10:a.priority));
     const next=candidates[0];
     if(next&&(!this.current||game.elapsed>=this.until||direct.has(next.action)||next.priority>=this.current.priority)){

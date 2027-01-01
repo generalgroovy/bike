@@ -25,3 +25,12 @@ test('opening arrivals do not cover the map and a new run clears presentation hi
   assert.equal(view.current,null);assert.equal(view.history.length,1);
   view.reset();assert.deepEqual(view.history,[]);assert.equal(view.current,null);
 });
+test('a clock skip keeps intermediate radio history but announces only the final tick',()=>{
+  const view=desk(),game=make();game.couriers.push({id:'c2',name:'Brian',bikeType:'cargo'});
+  view.observe(game,[{action:'call',at:0,deliveryId:'d0',channel:'open'}]);
+  game.elapsed=3;
+  view.observe(game,[{action:'pickup',at:1,deliveryId:'d0',rider:'Brian'},
+    {action:'spawn',at:3,deliveryId:'d0'}],{liveFrom:3});
+  assert.deepEqual(view.history.map(row=>row.action),['call','pickup','spawn']);
+  assert.equal(view.current.action,'spawn');
+});

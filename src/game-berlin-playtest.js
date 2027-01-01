@@ -1,3 +1,4 @@
+import { PUZZLE_RULESET, PUZZLE_SECONDS, puzzleBySeed, issueParcels, netEarnings, nextParcel, passOffer } from './dispatch-puzzles.js';
 import { Game, PERSONALITIES, EXPERIENCE } from './game.js';
 import { BASE_GAME_METHODS } from './game-core.js';
 import { RIDER_SYSTEM } from './game-riders.js';
@@ -11,7 +12,7 @@ import { installRiderWellbeing } from './rider-wellbeing.js';
 export const PLAYTEST_RULESET = 'berlin-dispatch-v1';
 export const GEOGRAPHIC_RULESET = 'berlin-dispatch-v3';
 export const FULL_CITY_RULESET = 'berlin-dispatch-v8';
-export const FULL_CITY_RULESETS = Object.freeze(['berlin-dispatch-v4', 'berlin-dispatch-v5', 'berlin-dispatch-v6', 'berlin-dispatch-v7', FULL_CITY_RULESET]);
+export const FULL_CITY_RULESETS = Object.freeze([PUZZLE_RULESET, 'berlin-dispatch-v4', 'berlin-dispatch-v5', 'berlin-dispatch-v6', 'berlin-dispatch-v7', FULL_CITY_RULESET]);
 export const GEOGRAPHIC_RULESETS = Object.freeze(['berlin-dispatch-v2', GEOGRAPHIC_RULESET, ...FULL_CITY_RULESETS]);
 export const PLAYTEST_CITY = 'berlin-curated-v12';
 export const FIXED_STEP = 1 / 60;
@@ -41,10 +42,15 @@ export class BerlinPlaytest extends Game {
     this.fullCity = this.cityData?.metadata.scope === 'full-city';
     this.ruleset = ruleset ?? (this.fullCity ? FULL_CITY_RULESET : this.cityData ? GEOGRAPHIC_RULESET : PLAYTEST_RULESET);
     if (!(this.fullCity ? FULL_CITY_RULESETS : this.cityData ? ['berlin-dispatch-v2',GEOGRAPHIC_RULESET] : [PLAYTEST_RULESET]).includes(this.ruleset)) throw new Error('Unsupported ruleset');
-    this.refined = ['berlin-dispatch-v5', 'berlin-dispatch-v6', 'berlin-dispatch-v7', FULL_CITY_RULESET].includes(this.ruleset);
-    this.logistics = ['berlin-dispatch-v6', 'berlin-dispatch-v7', FULL_CITY_RULESET].includes(this.ruleset);
-    this.capacityDemand = ['berlin-dispatch-v7', FULL_CITY_RULESET].includes(this.ruleset);
-    this.wellbeing = this.ruleset === FULL_CITY_RULESET;
+    if (this.ruleset === PUZZLE_RULESET) {
+      this.puzzle = puzzleBySeed(seed);
+      if (!this.puzzle || mode !== 'training' || startRegion !== this.puzzle.district)
+        throw new Error('Unknown puzzle opening');
+    }
+    this.refined = ['berlin-dispatch-v5', 'berlin-dispatch-v6', 'berlin-dispatch-v7', FULL_CITY_RULESET, PUZZLE_RULESET].includes(this.ruleset);
+    this.logistics = ['berlin-dispatch-v6', 'berlin-dispatch-v7', FULL_CITY_RULESET, PUZZLE_RULESET].includes(this.ruleset);
+    this.capacityDemand = ['berlin-dispatch-v7', FULL_CITY_RULESET, PUZZLE_RULESET].includes(this.ruleset);
+    this.wellbeing = this.ruleset === FULL_CITY_RULESET || Boolean(this.puzzle);
     this.feasibleOffers = [GEOGRAPHIC_RULESET,...FULL_CITY_RULESETS].includes(this.ruleset);
     if (this.fullCity) {
       this.startRegion = mode === 'training' && (!startRegion || startRegion === 'citywide') ? 'mitte' : startRegion ?? 'citywide';
@@ -61,6 +67,8 @@ export class BerlinPlaytest extends Game {
     this.config = this.logistics ? { ...SHIFT_MODES[mode], target: mode === 'training' ? 4 : 18 } : SHIFT_MODES[mode];
     if (this.capacityDemand) this.config = { ...this.config, target: mode === 'training' ? 6 : 26,
       opening: mode === 'training' ? 2 : 4, maxQueue: mode === 'training' ? 7 : 10 };
+    if (this.puzzle) this.config = { ...this.config, name: this.puzzle.name, arrivals: PUZZLE_SECONDS,
+      closing: 0, opening: 0, target: this.puzzle.jobs.length };
     this.tick = 0;
     this.actions = [];
     this.outcome = null;
@@ -83,6 +91,7 @@ export class BerlinPlaytest extends Game {
     this.modifiers.fatigue = .65;
     for (let i = 0; i < 3; i++) this.addCourier();
     for (let i = 0; i < this.config.opening; i++) this.spawnDelivery();
+    if (this.puzzle) issueParcels(this);
     this.selectedDeliveryId = this.deliveries[0].id;
     this.paused = true;
     this.flash('Choose a contract. Put it on the radio. Let a courier decide.', 12);
@@ -245,6 +254,7 @@ export class BerlinPlaytest extends Game {
 
   phase() {
     if (this.gameOver) return { id: 'finished', label: 'Shift complete', detail: 'A moment to look back.' };
+    if (this.puzzle) return { id: 'puzzle', label: this.puzzle.name, detail: this.puzzle.brief };
     if (this.closing) return { id: 'closing', label: 'Last deliveries', detail: 'No new work. Finish the remaining jobs before the desk closes.' };
     const ratio = this.elapsed / this.config.arrivals;
     if (ratio < .2) return { id: 'opening', label: 'Find your rhythm', detail: 'Start with nearby work and learn what each courier likes.' };
@@ -311,6 +321,7 @@ export class BerlinPlaytest extends Game {
 
   failDelivery(d) {
     if (!['waiting', 'claimed'].includes(d.status)) return;
+    if (this.puzzle && d.status === 'waiting') return passOffer(this, d);
     d.failedAt = this.elapsed;
     this.cleanChain = 0;
     RIDER_SYSTEM.failDelivery.call(this, d);
@@ -377,8 +388,9 @@ export class BerlinPlaytest extends Game {
     this.tick++;
     this.elapsed += scaled;
     if (this.elapsed >= this.config.arrivals) this.closing = true;
-    this.updateRoadEvent();
-    if (!this.closing) {
+    if (!this.puzzle) this.updateRoadEvent();
+    if (this.puzzle) issueParcels(this);
+    else if (!this.closing) {
       this.spawnAccumulator += scaled;
       const interval = this.arrivalInterval();
       while (this.spawnAccumulator >= interval) { this.spawnAccumulator -= interval; this.spawnDelivery(); }
@@ -402,13 +414,14 @@ export class BerlinPlaytest extends Game {
         } else if (this.elapsed >= c.decisionAt) this.beginDeliberation(c);
       } else this.moveCourier(c, scaled);
     }
-    if (this.elapsed >= end || (this.closing && !this.activeDeliveries().length)) {
+    if (this.elapsed >= end || ((this.closing || (this.puzzle && !nextParcel(this))) && !this.activeDeliveries().length)) {
       // Outstanding work receives the same explicit miss penalty as expired work.
       for (const d of this.activeDeliveries()) this.failDelivery(d);
-      this.finishShift(this.reputation > 0 && this.completed >= this.config.target ? 'success' : 'target-missed');
+      const met = this.puzzle ? netEarnings(this) >= this.puzzle.goal : this.completed >= this.config.target;
+      this.finishShift(this.reputation > 0 && met ? 'success' : 'target-missed');
       return;
     }
-    if (!this.closing && !this.upgradeTaken && this.elapsed >= this.config.arrivals * .5) this.upgradePending = true;
+    if (!this.puzzle && !this.closing && !this.upgradeTaken && this.elapsed >= this.config.arrivals * .5) this.upgradePending = true;
   }
 
   finishShift(reason) {
@@ -431,7 +444,8 @@ export class BerlinPlaytest extends Game {
     return { outcome: this.outcome, completed: this.completed, target: this.config.target,
       failed: this.failed, profit: this.cash - this.startingCash, reputation: this.reputation,
       topRider: top.name, topDeliveries: top.completed, causes,
-      lesson: causes[0].count ? causes[0].tip : 'Clean work. Try the same shift with fewer priority calls or a different upgrade.' };
+      ...(this.puzzle ? { netTarget: this.puzzle.goal, passed: this.deliveries.filter(d => d.status === 'passed').length } : {}),
+      lesson: this.puzzle ? (this.outcome === 'success' ? this.puzzle.ending : this.puzzle.hint) : causes[0].count ? causes[0].tip : 'Clean work. Try the same shift with fewer priority calls or a different upgrade.' };
   }
 
   exportRun() {

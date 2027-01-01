@@ -3,6 +3,7 @@ export function jobState(game, job) {
   if (!job) return null;
   const rider = game.courierById(job.courierId);
   if (job.status === 'completed') return { id: 'delivered', label: 'Delivered', step: 3, terminal: true, detail: `${rider?.name ?? 'Your courier'} delivered this job. €${job.reward} earned.` };
+  if (job.status === 'passed') return { id: 'passed', label: 'Passed', step: -1, terminal: true, detail: 'No rider committed. Passing this offer costs no reputation.' };
   if (job.status === 'failed') return { id: 'missed', label: 'Missed deadline', step: -1, terminal: true, detail: 'The deadline passed before delivery. This job is closed; choose the next offer.' };
   if (job.status === 'claimed') {
     if(game.logistics){

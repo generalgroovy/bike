@@ -100,5 +100,6 @@ export function renderOfferInsight(game, job, signals, channel, extension) {
       panel.append(heading, list);
     }
   }
-  return changes ?? {};
+  // Inner Ring and accepted jobs have no live signals to compare.
+  return changes;
 }

@@ -149,13 +149,31 @@ class PlaytestAcceptance(unittest.TestCase):
             self.assertEqual(self.game('g.radioUsed()'), cost)
             self.assertTrue(self.game("g.couriers.every(c=>c.phase==='idle')"))
         fee = self.game('g.deliveries[0].reward')
-        self.open_offer_options();self.page.locator('#bonus').click()
+        self.open_offer_options()
+        if self.city == 'inner-ring':
+            expect(self.page.locator('#adjustment-estimates')).to_be_hidden()
+            expect(self.page.locator('#invitation-insight')).to_be_hidden()
+        self.page.locator('#bonus').click()
         expect(self.page.locator('#cash')).to_have_text('€5')
         expect(self.page.locator('#bonus')).to_be_disabled()
         self.assertEqual(self.game('g.deliveries[0].reward'), fee)
         self.page.locator('#withdraw').click()
         expect(self.page.locator('#withdraw')).to_be_hidden()
         self.assertEqual(self.game('g.radioUsed()'), 0)
+
+    def test_open_offer_comparison_retires_as_the_rider_accepts(self):
+        self.start()
+        self.broadcast()
+        self.open_offer_options()
+        if self.city == 'berlin':
+            expect(self.page.locator('#invitation-insight dt')).to_have_count(3)
+            expect(self.page.locator('#adjustment-estimates')).to_be_visible()
+        self.page.locator('#pause').click()
+        self.wait_rider_acceptance()
+        self.page.locator('#pause').click()
+        expect(self.page.locator('#job-actions')).to_be_hidden()
+        expect(self.page.locator('#invitation-insight dt')).to_have_count(0)
+        self.assertTrue(self.page.locator('#adjustment-estimates').evaluate('el => el.hidden'))
 
     def test_broadcast_preview_is_read_only_and_second_click_confirms(self):
         self.start()

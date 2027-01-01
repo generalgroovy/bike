@@ -2,7 +2,7 @@
 
 A dispatcher manages attention, money and time. A rider owns the final decision. This separation is the reason an invitation, a bonus and a spare radio slot are different tools. It also gives you a useful engineering test. If looking at an option changes who accepts it, the interface has broken the game.
 
-This guide follows the **full Berlin v8** game on `feature/berlin-playtest`. The app version is 0.24.0. Ruleset, package version, data pack ID and replay format version have independent lifecycles.
+This guide follows the **full Berlin v8** game on `feature/berlin-playtest`. The app version is 0.25.0. Optional one-minute puzzles use `berlin-puzzles-v1`. Ruleset, package version, data pack ID and replay format version have independent lifecycles.
 
 ## Start with one reproducible experiment
 
@@ -38,6 +38,9 @@ This is a snapshot. Reacquire `Game.lastInstance` after a retry. The small test 
 | [inner-ring-city.js](src/inner-ring-city.js), [graph.js](src/graph.js), [game-geographic-motion.js](src/game-geographic-motion.js) | Decode either city, build a graph and turn legal paths into movement. [CityAddressIndex](src/city-address-index.js) supports local address selection. |
 | [playtest-realism.js](src/playtest-realism.js), [playtest-logistics.js](src/playtest-logistics.js), [playtest-demand.js](src/playtest-demand.js), [rider-wellbeing.js](src/rider-wellbeing.js) | Handovers and deadlines, tours and scoring, capacity-aware arrivals and idle patience. |
 | [broadcast-preview.js](src/broadcast-preview.js), [playtest-decisions.js](src/playtest-decisions.js), [first-shift-coach.js](src/first-shift-coach.js) | Project the present state into choices and explanations. [desk-state.js](src/desk-state.js) names stages. [rider-cards.js](src/rider-cards.js) updates the team strip. |
+| [dispatch-puzzles.js](src/dispatch-puzzles.js), [puzzle-desk.js](src/puzzle-desk.js) | Fixed addresses, arrivals, scoring thresholds, setup, upcoming calls and results. A schedule creates offers. The ordinary rider planner resolves them. |
+| [desk-advance.js](src/desk-advance.js), [puzzle-rewind.js](src/puzzle-rewind.js) | Run fixed steps to a decision, then rebuild a prefix of the command stream for an alternative attempt. |
+| [parcel-stories.js](src/parcel-stories.js), [render-offer.js](src/render-offer.js) | Derive local details and proposed tour geometry without changing the shift random stream. |
 | [render.js](src/render.js), [render-geographic.js](src/render-geographic.js), [render-entities.js](src/render-entities.js) | Canvas 2D layers, camera transforms and riders. [building-details.js](src/building-details.js) manages optional close-up tiles. [radio-desk.js](src/radio-desk.js) and [playtest-score.js](src/playtest-score.js) follow events. Sound is optional. |
 | [shift-storage.js](src/shift-storage.js), [daily-shift.js](src/daily-shift.js), [shift-postcard.js](src/shift-postcard.js), [shift-debrief.js](src/shift-debrief.js) | Resume one local game, derive a challenge, rank whole attempts and explain results. [postcard-desk.js](src/postcard-desk.js) owns dialogs and downloads. |
 | [generated/](generated/), [assets/](assets/), [tools/](tools/), [desktop/](desktop/) | Data packs, art, offline conversion/validation and the Electron shell. Read [map attribution](map-data.html) before changing source data. |
@@ -97,11 +100,25 @@ Run `python e2e/map_benchmark.py` in a checkout with [the baseline](https://gith
 
 All 12 sampled images matched. A second run under load measured 9.3 → 4.2 ms at 3.20 with the same counts. Timing varies by machine. These samples cover map paint only. Measure startup, whole-frame time and real devices separately.
 
+## Trace a puzzle, then change a decision
+
+Open [Soundcheck locally](http://127.0.0.1:8080/?puzzle=soundcheck). The URL resolves to a fixed seed and locality. The constructor rejects unknown puzzle records. Each entry has a release time, two real address IDs, weight, opening time, deadline, fee and short story. The existing city, road costs, riders, capacities and paid actions are shared with regular shifts. Opening work and later arrivals come from this schedule. There are no random arrivals, roadworks or upgrades in these 60 seconds.
+
+1. Invite Kira to the glass valves, broadcast and press J twice. At the second stop inspect `Game.lastInstance.deliveries[3]`. It is the bass cabinet. Its 24 kg load leaves just one compatible bike. At 2× the first tick crossing 12 seconds can be slightly later.
+2. Select **Show tour** in a preview. The planner supplies a stop order. The canvas routes from the moving rider’s next available junction, then along each directed leg. A private cache is reusable while the routing revision, origin and stops match. Parallel strokes separate repeated streets. Cancel and compare the record and random state. Neither changes.
+3. Send the cabinet, advance to acceptance, then offer the drum hardware. Finish the puzzle. A passing job clears its radio slot and pending decisions. A late accepted job goes through the usual failure path. The winning test compares cash minus the opening budget to the net goal. The gold stamp has a separate threshold.
+4. Choose **Rewind** beside the cabinet. Find the first accepted command touching that job. Replay the earlier commands in order up to its tick, pause and select the job. At tick zero, actions before that command still matter. The old result stays eligible for the album. No inverse of fatigue, routing, rider decisions or random draws is needed.
+
+**Timing invariant.** Skip executes the usual 1/60-second updates, bounded to 20 simulated seconds at the current speed. It records pause transitions through the same command path as the real-time desk. The event cursor compares object identity because the bounded log can drop entries. Intermediate events remain in radio history. Only current events can make a new live announcement. A timed arrival during continuous puzzle play records an ordinary pause too.
+
+**Exercise.** In a local branch, change one puzzle’s fee. First predict whether the rider’s choice changes. Compare a blanket broadcast with two selective plans and capture both records. Verify that a bonus paid for a passed job stays spent, and replay the result before changing any other rule. For a released layout or scoring change, preserve the old puzzle descriptor and add a new version so shared links and earlier records still resolve. See [the comparison and worked examples](docs/DISPATCH_PUZZLES.md).
+
 ## Test, debug and publish
 
 Use Node 24 for the built-in test runner. The browser suites use Python Playwright, independently of the desktop development packages. Run from the repository root in a Python virtual environment.
 
 ```sh
+node --test tests/dispatch-puzzles.test.js tests/offer-map.test.js tests/parcel-stories.test.js tests/radio-desk.test.js
 node --test tests/daily-shift.test.js tests/shift-storage.test.js tests/tour-endurance.test.js tests/shift-debrief.test.js
 npm test
 node tools/validate-building-details.mjs
@@ -137,6 +154,8 @@ python e2e/postcard_smoke.py
 **Where to challenge the design next.** Observe a new dispatcher on a real phone. Can they explain why Priority might waste a slot and predict who will pick up a second parcel? Measure first playable time and peak memory on a low-memory device before moving decoding to a worker. Workers can release the UI thread, but copying an object graph can increase peak memory. A shared daily opening is useful for comparisons. It cannot establish difficulty across all 97 bases.
 
 ## Design references
+
+- [Fixed timestep and reproducibility](https://gafferongames.com/post/fix_your_timestep/) and [page visibility](https://developer.mozilla.org/en-US/docs/Web/API/Page_Visibility_API) explain why foreground elapsed time and replay ticks must be separated.
 
 - [Mini Motorways daily challenges](https://dinopoloclub.com/2023/05/04/buckle-up-for-new-daily-challenges-with-the-extra-for-experts-update/) and [Rail Route timetable mode](https://wiki.railroute.eu/doku.php?id=gamemodes%3Atimetable) informed the repeatable opening and review loop. Send It keeps rider choice uncertain and derives the challenge offline.
 - [Focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html), [keyboard repetition](https://developer.mozilla.org/en-US/docs/Web/API/KeyboardEvent/repeat) and [autosave guidance](https://gameaccessibilityguidelines.com/provide-an-autosave-feature/) motivated stable focus, explicit confirmation and protection before the clock starts.

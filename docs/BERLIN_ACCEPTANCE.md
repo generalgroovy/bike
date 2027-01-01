@@ -1,12 +1,21 @@
 # Send It — Berlin acceptance build
 
-29 December 2026 · desktop 0.24.0 · full-city ruleset `berlin-dispatch-v8` · original score **Spokes & Postcards**
+1 January 2027 · desktop 0.25.0 · full-city ruleset `berlin-dispatch-v8` · original score **Spokes & Postcards**
 
 [Guided first shift](https://generalgroovy.github.io/bike/preview/berlin/?city=berlin&mode=training&district=mitte&seed=BERLIN-1) · [Citywide desk](https://generalgroovy.github.io/bike/preview/berlin/?city=berlin&mode=standard&district=citywide&seed=BERLIN-1) · [Map provenance](https://generalgroovy.github.io/bike/preview/berlin/map-data.html)
 
 Berlin is the first acceptance map. It covers the complete official city boundary, all 97 localities and 12 boroughs. The next gate is player understanding, enjoyment and actual-phone testing within Berlin, before another city or more management systems.
 
-## New checks for 0.24
+## Checks for 0.25
+
+1. Open **Dispatch puzzles** and try [Encore](https://generalgroovy.github.io/bike/preview/berlin/?puzzle=encore). On a 320 px viewport the three tickets must scroll vertically without horizontal overflow. Test a new game and a shared link.
+2. Preview and fit a tour. Confirm stop order, direction, both legs on repeated streets and an unchanged run when cancelled. Check a bike already partway along a street and a rider with a parcel on board.
+3. Compare a blanket broadcast against a plan that saves the cargo bike. Check the [expected outcomes](DISPATCH_PUZZLES.md) after the first independent attempt. Try changing a deadline and check that net pay falls. Offer no work and verify zero unclaimed penalties.
+4. Run continuous time through a scheduled arrival and verify the clock pauses. Try Skip to event with a full radio. Hold Enter. Verify one stop only, then N to inspect unsent work. Inspect the radio log after a jump.
+5. Rewind a puzzle decision after time has passed and one made on the same paused tick as another call. Reload before sending the replacement. Verify the saved desk resumes with its earlier calls and the best completed attempt remains in the album.
+6. Start a regular shift from the puzzle setup, then an old shared link. Check targets, saved state and the original ruleset. Try a blocked storage profile and a cancelled replacement.
+
+## Retained checks for 0.24
 
 - Choose **Daily ride**. The locality shown on the stamp must match the opening. Reload the resulting URL before making any calls. The seed, riders, offers and clock should match. A previous date remains playable through its link.
 - In the guided opening, focus a job and use ↑ or ↓. Compare channels with ← or → on a radio button. A preview must leave all three slots free. Holding Enter on the first click must never confirm. Escape should discard a preview.
@@ -174,4 +183,4 @@ Automated evidence covers implementation correctness. Berlin is ready for accept
 5. On physical iOS and Android devices, test loading, touch, interruptions, save/resume, battery/heat, audio activation and long-session readability. Test with sound off as well.
 6. Without looking, identify which rider volunteered, whether work is being collected or handed over, whether pressure rose or fell, and whether a task completed or failed. Then look to verify. Test stereo headphones, a mono phone speaker, three urgent jobs together and at least a ten-minute session; record recognition, charm, repetition and fatigue before adding more instruments.
 
-Only after those observations should the project broaden the scenario set, build offline/mobile packaging or introduce another city. Full map coverage does not imply complete bicycle-specific access rules, live construction knowledge or navigation suitability.
+Use these observations to decide which puzzles merit a larger set and whether to introduce another city. Full map coverage does not imply complete bicycle-specific access rules, live construction knowledge or navigation suitability.

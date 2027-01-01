@@ -195,7 +195,7 @@ export function renderPostcardSVG(game, postcard) {
   ${label(outcome, 585, 145, { size: 10, weight: 700, tracking: 1.7, fill: RED })}
   ${wrapped(card.headline ?? 'A day on two wheels.', 583, 178, 25, 2, { size: 24, family: 'Georgia, serif', leading: 27 })}
   ${label(`${number(card.completed)} / ${number(card.target)}`, 585, 255, { size: 30, weight: 700 })}
-  ${label('DELIVERED', 585, 275, { size: 9, weight: 700, tracking: 1 })}
+  ${label(game.puzzle ? 'OF OFFERS' : 'DELIVERED', 585, 275, { size: 9, weight: 700, tracking: 1 })}
   ${label(number(card.failed), 722, 255, { size: 30, weight: 700 })}
   ${label('MISSED', 722, 275, { size: 9, weight: 700, tracking: 1 })}
   ${label(`€${number(card.profit)}`, 916, 255, { size: 30, weight: 700, anchor: 'end' })}
@@ -206,6 +206,6 @@ export function renderPostcardSVG(game, postcard) {
   ${riderArt}
   <path d="M40 586H920" stroke="${INK}" stroke-width="1"/>
   ${label(`SHIFT ${seed}`, 40, 606, { size: 10, weight: 700, tracking: .4 })}
-  ${label(`${card.mode === 'standard' ? '9 MIN' : '3 MIN'} · ${short(card.ruleset, 26)}`, 920, 606, { size: 10, anchor: 'end' })}
+  ${label(`${game.puzzle ? '1 MIN' : card.mode === 'standard' ? '9 MIN' : '3 MIN'} · ${short(card.ruleset, 26)}`, 920, 606, { size: 10, anchor: 'end' })}
   </svg>`;
 }

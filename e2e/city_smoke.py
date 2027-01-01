@@ -124,6 +124,8 @@ class CityAcceptance(desk.PlaytestAcceptance):
     def test_invalid_saved_record_does_not_block_a_fresh_shift(self):
         self.game("(localStorage.setItem('send-it:shift:'+g.cityData.metadata.id,JSON.stringify({city:g.cityData.metadata.id,ticks:2,mode:'training',version:999,review:{outcome:null}})),true)")
         self.page.reload()
+        # The saved record is checked after the full map is decoded.
+        expect(self.page.locator('#intro')).to_be_visible(timeout=30000)
         expect(self.page.locator('#resume-saved')).to_be_visible()
         self.page.locator('#resume-saved').click()
         expect(self.page.locator('#resume-note')).to_contain_text('could not be restored')

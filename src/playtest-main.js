@@ -1,4 +1,9 @@
+import { rewindPuzzle } from './puzzle-rewind.js';
+import { PUZZLES, PUZZLE_RULESET, puzzleBySeed } from './dispatch-puzzles.js';
+import { openPuzzleBook, setupPuzzle, renderPuzzle, reviewPuzzle } from './puzzle-desk.js';
+import { nextUnsent, canAdvance, advanceToEvent } from './desk-advance.js';
 import { BerlinPlaytest, CARGO_FAMILIES, FIXED_STEP, SHIFT_MODES, FULL_CITY_RULESETS, GEOGRAPHIC_RULESET, replayRun } from './game-berlin-playtest.js';
+import { parcelStory } from './parcel-stories.js';
 import { Renderer } from './render.js';
 import { createSeed } from './rng.js';
 import { createCargoIconElement } from './cargo-icons.js';
@@ -25,10 +30,11 @@ const audio = new DeskScore();
 const radioDesk = new RadioDesk();
 const time = seconds => { const n = Math.max(0, Math.ceil(seconds)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
 const text = (selector, value) => { const el = $(selector), next = String(value); if (el.textContent !== next) el.textContent = next; };
-const dialogs = ['#intro', '#help-dialog', '#sound-dialog', '#radio-log-dialog', '#rider-wellbeing-dialog', '#upgrade-dialog', '#review-dialog', '#postcard-dialog'];
+const dialogs = ['#intro', '#puzzle-book', '#help-dialog', '#sound-dialog', '#radio-log-dialog', '#rider-wellbeing-dialog', '#upgrade-dialog', '#review-dialog', '#postcard-dialog'];
 let radioWasPaused=true;
 let wellbeingWasPaused=true, wellbeingRiderId=null;
 let game, renderer, city, lastTime = performance.now(), accumulator = 0, lastUI = 0, lastLog = null;
+let liveFrom = -Infinity;
 let sound = false, faulted = false, helpWasPaused = true, soundWasPaused=true, pointer = null, receiptUntil=0;
 let saves, daily, dailyMinute, saveEnabled=false;
 let broadcastDraft=null, inspectedRiderId=null, queueFilter='all', preparingFresh=false;
@@ -46,12 +52,17 @@ function begin(mode, seed = createSeed(), startRegion=$('#start-region').value, 
   performance.mark('send-it:game-created');
   preparingFresh=false;
   postcards.reset(game);
+  setupPuzzle(game);
+  $('#next-puzzle').hidden=true;
+  $('#puzzle-strip details').open=false;
+  $('#open-puzzles').hidden=!game.fullCity;
+  text('#advance-status','');
   radioDesk.reset();
   broadcastDraft=null;inspectedRiderId=null;queueFilter='all';$('#rider-comparison').hidden=true;
   $('#rider-preference-field').hidden=!game.logistics;
   $('#preference-effect').hidden=!game.logistics;
   $('#parcel-requirements').hidden=!game.logistics;
-  $('#logistics-help').hidden=!game.logistics;
+  $('#logistics-help').hidden=$('#preview-help').hidden=!game.logistics;
   $('#wellbeing-help').hidden=!game.wellbeing;
   wellbeingRiderId=null;
   $('#preferred-rider').replaceChildren(new Option('No preference', ''), ...game.couriers.map(c=>new Option(`${c.name} · ${bikeVisual(c).label}`,c.id)));
@@ -71,12 +82,14 @@ function begin(mode, seed = createSeed(), startRegion=$('#start-region').value, 
   $('#accepted-tour').open = false;
   $('#rider-outlook').replaceChildren();
   $('#work-list').replaceChildren(); $('#team-list').replaceChildren();
+  $('.work-panel').scrollTop=0;$('.details-panel').scrollTop=0;
   lastLog = restored?game.dispatchLog.at(-1)??null:null;accumulator = 0; lastTime = performance.now(); faulted = false;
   $('#client-negotiation').hidden=!game.refined;$('#refined-help').hidden=!game.refined;
   const url = new URL(location.href);
   url.searchParams.set('seed', seed); url.searchParams.set('mode', mode);
   url.searchParams.set('city',game.fullCity?'berlin':'inner-ring');
   url.searchParams.set('ruleset',game.ruleset);
+  if(game.puzzle)url.searchParams.set('puzzle',game.puzzle.id);else url.searchParams.delete('puzzle');
   if(game.fullCity)url.searchParams.set('district',game.startRegion);else url.searchParams.delete('district');
   history.replaceState({}, '', url);
   if (restored && game.selectedDeliveryId) focusContract(game.deliveryById(game.selectedDeliveryId));
@@ -91,8 +104,8 @@ function begin(mode, seed = createSeed(), startRegion=$('#start-region').value, 
 const saveMessages = {
   saved: 'Saved on this device · resume after reloading.',
   finished: 'Shift complete · download the record in review.',
-  empty: 'Your first offer or time on the clock starts autosaving.',
-  preserved: 'Previous shift kept until you commit an offer or start the clock.',
+  empty: 'Change an offer, broadcast or start time to save.',
+  preserved: 'Previous shift kept until you change an offer, broadcast or start time.',
   conflict: 'Another tab changed the save. This desk is unsaved. Reload to use the newer save.',
   unavailable: 'Saving unavailable in this browser. Keep this desk open to continue.'
 };
@@ -118,7 +131,7 @@ function checkSavedShift() {
       ? record.review.completed + ' delivered' : 'In progress');
     $('#resume-saved').hidden = false;
     text('#resume-saved', 'Resume saved shift · ' + location);
-    text('#resume-summary', progress + ' · ' + (record.mode === 'training' ? '3 min' : '9 min') + ' · paused');
+    text('#resume-summary', progress + ' · ' + (record.ruleset === PUZZLE_RULESET ? 'Puzzle · 1 min' : record.mode === 'training' ? '3 min' : '9 min') + ' · paused');
     $('#resume-summary').hidden = false;
   } else if (state === 'invalid' || state === 'unavailable') {
     $('#resume-note').hidden = false;
@@ -129,6 +142,7 @@ function checkSavedShift() {
 function act(action) {
   if (!game) return false;
   const changed = game.dispatch(action);
+  if(changed)text('#advance-status','');
   if(changed && ['radio','bonus','client-call','prefer'].includes(action.type))broadcastDraft=null;
   if (changed && sound) {
     audio.ensure();
@@ -170,6 +184,7 @@ function renderQueue() {
     card.dataset.selected = String(game.selectedDeliveryId === d.id);
     card.dataset.urgent = String(d.deadlineAt - game.elapsed < 25);
     card.dataset.status = d.status; card.dataset.channel = d.channel ?? 'off';
+    const story = parcelStory(game,d);
     const cargoLabel = CARGO_FAMILIES[d.type].name + (game.logistics ? ' · ' + d.weightKg + ' kg' : '');
     setWithin(card, '.job-family', d.id.toUpperCase() + ' · ' + cargoLabel);
     setWithin(card, '.job-fee', `€${d.reward}`);
@@ -184,7 +199,7 @@ function renderQueue() {
     timing.dataset.state = claimed ? 'riding' : advice.state;
     setWithin(timing, 'strong', claimed ? 'Finish estimate' : advice.label);
     setWithin(timing, 'span', Number.isFinite(finish) ? `~${time(finish)} to finish` : 'Check the team');
-    const status = claimed ? `${rider?.name ?? 'Courier'} · ${state.label}` : d.called ? `On air · ${d.channel.toUpperCase()}` : 'Ready to offer';
+    const status = claimed ? `${rider?.name ?? 'Courier'} · ${state.label}` : d.called ? `On air · ${d.channel.toUpperCase()}` : story?.title ?? 'Ready to offer';
     setWithin(card, '.job-status', status);
     card.querySelector('.job-select').setAttribute('aria-pressed', String(game.selectedDeliveryId === d.id));
     card.querySelector('.job-select').setAttribute('aria-label', `Inspect ${d.id.toUpperCase()}: ${cargoLabel}, ${d.pickupAddress} to ${d.dropoffAddress}, €${d.reward}, ${time(d.deadlineAt-game.elapsed)} left. ${status}. ${timing.querySelector('strong').textContent}. ${timing.querySelector('span').textContent}`);
@@ -200,7 +215,14 @@ function renderQueue() {
   text('#queue-summary', `${jobs.filter(d=>d.status==='waiting').length} waiting · ${jobs.filter(d=>d.status==='claimed').length} riding`);
   const focus=deskFocus(game,feasibility),focusButton=$('#desk-focus');
   const usefulFocus=focus&&(['watch','urgent'].includes(focus.tone)||['upgrade','closing'].includes(focus.id)||/^(pair|window):/.test(focus.id));
-  focusButton.hidden=!usefulFocus;
+  focusButton.hidden=!usefulFocus||Boolean(game.puzzle);
+  const unsent = nextUnsent(game, game.selectedDeliveryId);
+  const selected = game.deliveryById(game.selectedDeliveryId);
+  const skip = !broadcastDraft && canAdvance(game);
+  $('#advance').hidden = !skip;
+  $('#next-unsent').hidden = skip || !unsent || game.gameOver || Boolean(broadcastDraft)
+    || (selected?.status === 'waiting' && !selected.called);
+  if (unsent) text('#next-unsent','Next unsent · '+unsent.id.toUpperCase()+' ↗');
   if(focus){
     focusButton.dataset.tone=focus.tone;focusButton.dataset.focus=focus.id;
     focusButton.dataset.job=focus.jobId??'';focusButton.dataset.rider=focus.riderId??'';focusButton.disabled=!focus.jobId&&!focus.riderId;
@@ -273,6 +295,7 @@ function select(id, fromQueueKeys = false) {
 function renderSelection() {
   const d = game.deliveryById(game.selectedDeliveryId);
   if(d?.status!=='waiting'||broadcastDraft?.jobId!==d?.id)broadcastDraft=null;
+  if(!broadcastDraft)renderer.setOfferPreview(null);
   const signals = d?.status === 'waiting' && game.logistics ? game.broadcastForecasts(d) : null;
   const forecast = broadcastDraft
     ? signals?.[broadcastDraft.channel] ?? forecastBroadcast(game, d, broadcastDraft.channel) : null;
@@ -306,6 +329,12 @@ function renderSelection() {
     cargo.replaceChildren(createCargoIconElement(d.type, { className: 'cargo-icon', title: CARGO_FAMILIES[d.type].name }), document.createTextNode(CARGO_FAMILIES[d.type].name));
     cargo.dataset.type = d.type;
   }
+  const parcel=parcelStory(game,d);
+  $('#parcel-note').hidden=!parcel;
+  if(parcel){
+    text('#parcel-note strong',parcel.title);
+    text('#parcel-note span',parcel.detail);
+  }
   text('#selected-reward', `€${d.reward}`); text('#selected-pickup', d.pickupAddress); text('#selected-drop', d.dropoffAddress);
   text('#selected-time', state.terminal ? state.label : `${time(d.deadlineAt - game.elapsed)} until deadline`);
   text('#selected-distance', `${(d.plannedDistance / 100).toFixed(1)} km`);
@@ -326,7 +355,6 @@ function renderSelection() {
   const rider = game.courierById(d.courierId);
   let explanation = state.terminal ? state.detail : rider ? `${rider.name} volunteered · ~${time(game.logistics?game.jobETA(rider,d):game.courierETA(rider))} to finish. ${state.detail}` : state.detail;
   if (advice) explanation = `${advice.label}${Number.isFinite(advice.finishIn) ? ` · ~${time(advice.finishIn)} to finish` : ''}. ${advice.detail}`;
-  $('#selected-state').hidden=Boolean(broadcastDraft&&waiting);
   $('#job-actions').dataset.preview=String(Boolean(broadcastDraft));
   text('#selected-state', advice ? `${advice.label}${Number.isFinite(advice.finishIn) ? ` · ~${time(advice.finishIn)} to finish` : ''}` : explanation);
   $('#selected-state').title = explanation;
@@ -400,7 +428,7 @@ function renderSelection() {
 }
 
 function renderFirstCall(job,forecast) {
-  coachPrompt=firstShiftCoach(game,{draft:broadcastDraft,selectedJob:job,feasibility,forecast});
+  coachPrompt=game.puzzle ? null : firstShiftCoach(game,{draft:broadcastDraft,selectedJob:job,feasibility,forecast});
   $('#first-call-coach').hidden=!coachPrompt;
   for(const el of document.querySelectorAll('.coach-target'))el.classList.remove('coach-target');
   if(!coachPrompt)return;
@@ -427,6 +455,7 @@ function renderBroadcastPreview(d,forecast) {
   text('#forecast-rider',forecast.rider?`${forecast.rider.name} · ${bikeVisual(forecast.rider).label}`:'No likely volunteer');
   const mode={'on the way':'Along the way',next:'After current work',ready:'Next pickup',direct:'Next pickup'}[row?.mode];
   const consequences=forecast.rider&&game.offerConsequences?game.offerConsequences(forecast.rider,d):null;
+  $('#show-tour').hidden=!renderer.setOfferPreview(forecast.rider,d,consequences);
   text('#forecast-detail',consequences?.feasible?`Estimated outcome · ${mode??'Next pickup'} · ~${time(consequences.finishIn)} to deliver. ${forecast.cost} ${forecast.cost===1?'slot':'slots'} until accepted.`:`${row?.reason??forecast.reason??'Riders compare all live offers.'}${Number.isFinite(row?.finishIn)?` · ~${time(row.finishIn)} to deliver`:''}. ${broadcastDraft.channel==='priority'?'2 slots':'1 slot'} until accepted.`);
   renderConsequences($('#forecast-consequences'),consequences?{...consequences,appealReasons:row?.appealReasons??consequences.appealReasons}:null,d);
   text('#forecast-confirm',forecast.available===false?'Wait for radio space or withdraw another call.':
@@ -490,7 +519,13 @@ function previewOrBroadcast(channel) {
     // may need scrolling, but its first line must never open under the radio.
     const inset=$('.desk-toolbar').getBoundingClientRect().height+$('.radio-choices').getBoundingClientRect().height+12;
     window.scrollTo({top:Math.max(0,panel.getBoundingClientRect().top+window.scrollY-inset),behavior:'instant'});
-  }else panel.scrollIntoView({block:'nearest',behavior:'instant'});
+  }else {
+    // Keep the second press under the pointer. Only scroll when even
+    // the rider's name would be below the visible part of the panel.
+    const bottom=$('.details-panel').getBoundingClientRect().bottom;
+    if($('#forecast-rider').getBoundingClientRect().bottom > bottom-8)
+      $('#forecast-detail').scrollIntoView({block:'nearest',behavior:'instant'});
+  }
 }
 
 function renderDecisions(d, signal) {
@@ -566,11 +601,20 @@ function showReview() {
   text('#result-lesson', teamLeft?'Watch who is between tours. Offer suitable work across the team, and consider a personal invitation before a waiting rider loses patience. Only actual acceptance cancels a departure warning.':review.lesson);
   const timeline = $('#result-timeline'); timeline.replaceChildren();
   postcards.review(game);
-  for (const entry of game.dispatchLog.filter(e => ['claim', 'complete', 'fail', 'event-start', 'event-end', 'upgrade', 'rider-restless', 'rider-warning', 'rider-recovered', 'rider-left'].includes(e.action)).slice(-12)) {
+  for (const entry of game.dispatchLog.filter(e => ['claim', 'complete', 'fail', 'pass', 'event-start', 'event-end', 'upgrade', 'rider-restless', 'rider-warning', 'rider-recovered', 'rider-left'].includes(e.action)).slice(-12)) {
     const li = document.createElement('li');
-    const descriptions = { claim: `${entry.rider} took ${entry.deliveryId?.toUpperCase()}`, complete: `${entry.rider} delivered ${entry.deliveryId?.toUpperCase()}`, fail: `${entry.deliveryId?.toUpperCase()} missed · ${entry.kind?.replaceAll('-', ' ')}`, 'event-start': `Roadworks on ${entry.place}`, 'event-end': `${entry.place} cleared`, upgrade: entry.upgrade, 'rider-restless':`${entry.rider} grew restless`, 'rider-warning':`${entry.rider} warned they would leave after ${Math.ceil(entry.leaveIn??20)} more seconds waiting`, 'rider-recovered':`${entry.rider} recovered satisfaction through ${entry.reason==='completed'?'delivery':'accepted work'}`, 'rider-left':`${entry.rider} finished for today` };
+    const descriptions = { pass: `${entry.deliveryId?.toUpperCase()} passed unclaimed`, claim: `${entry.rider} took ${entry.deliveryId?.toUpperCase()}`, complete: `${entry.rider} delivered ${entry.deliveryId?.toUpperCase()}`, fail: `${entry.deliveryId?.toUpperCase()} missed · ${entry.kind?.replaceAll('-', ' ')}`, 'event-start': `Roadworks on ${entry.place}`, 'event-end': `${entry.place} cleared`, upgrade: entry.upgrade, 'rider-restless':`${entry.rider} grew restless`, 'rider-warning':`${entry.rider} warned they would leave after ${Math.ceil(entry.leaveIn??20)} more seconds waiting`, 'rider-recovered':`${entry.rider} recovered satisfaction through ${entry.reason==='completed'?'delivery':'accepted work'}`, 'rider-left':`${entry.rider} finished for today` };
     li.textContent = `${time(entry.at)} — ${descriptions[entry.action]}`; timeline.append(li);
   }
+  if(game.puzzle)reviewPuzzle(game,review,id=>{
+    const restored=rewindPuzzle(game,id,city);
+    if(!restored)return;
+    begin(restored.mode,restored.seed,restored.startRegion,restored);
+    text('#advance-status','Rewound · '+restored.deliveryById(id).story.title);
+    $('#contract-title').focus({preventScroll:true});
+    if(innerWidth<=850)scrollDeskTarget($('#contract-title'));
+    saveShift();
+  });
   $('#review-dialog').showModal();
 }
 
@@ -595,11 +639,12 @@ function render() {
   const scaleMeters=[50,100,200,500,1000,2000,5000].findLast(n=>n/metersPerPixel<=100)??50;
   text('#map-scale-label',scaleMeters>=1000?`${scaleMeters/1000} km`:`${scaleMeters} m`);
   $('#map-scale-bar').style.width=`${scaleMeters/metersPerPixel}px`;
-  text('#delivery-target', `${game.completed} / ${game.config.target} delivered`);
+  if(game.puzzle)renderPuzzle(game);
+  else text('#delivery-target', `${game.completed} / ${game.config.target} delivered`);
   text('#clock', time(end - game.elapsed)); $('#shift-progress').max = end; $('#shift-progress').value = game.elapsed;
   text('#pause', game.gameOver ? 'Shift finished' : game.paused ? game.tick === 0 ? 'Start shift' : 'Resume' : 'Pause');
   $('#pause').disabled = game.gameOver; text('#speed', `${game.speed}×`); $('#speed').disabled = game.gameOver;
-  text('#seed-label', game.mode === 'training' ? '3-minute first shift' : '9-minute full shift');
+  text('#seed-label', game.puzzle ? game.puzzle.name+' · 1 minute' : game.mode === 'training' ? '3-minute first shift' : '9-minute full shift');
   text('#session-identity', `Shift ${game.seed} · ${game.ruleset}`);
   const introductoryNotice = game.notice === 'Choose a contract. Put it on the radio. Let a courier decide.';
   text('#notice', !introductoryNotice && game.elapsed <= game.noticeUntil ? game.notice : '');
@@ -609,7 +654,7 @@ function render() {
     text('#event-state', ev.state === 'forecast' ? 'ROADWORKS AHEAD' : 'SLOWER STREET');
     text('#event-place', ev.place); text('#event-time', ev.state === 'forecast' ? `Starts in ${time(ev.startsAt - game.elapsed)}` : `Clears in ${time(ev.endsAt - game.elapsed)}`);
   }
-  $('#coach-panel').hidden = game.mode !== 'training' || game.completed >= 3;
+  $('#coach-panel').hidden = Boolean(game.puzzle) || game.mode !== 'training' || game.completed >= 3;
   if (game.mode === 'training') {
     const first = game.deliveries[0];
     text('#coach', game.completed > 0 ? 'First delivery done. Select another job. Nearby favors close pickups; Priority uses two radio slots for attention.' : first.status === 'failed' ? 'The first deadline passed. Select another job and compare its finish estimate before broadcasting.' : first.status === 'claimed' ? `${game.courierById(first.courierId).name} chose the job. Watch the pickup, then the delivery. You shape the call; the rider chooses.` : first.called ? 'Your call is on air. Start or resume the clock at the top, and watch a courier volunteer.' : 'Click All riders to preview a volunteer, then click Send call to broadcast. Start shift at the top.');
@@ -633,7 +678,9 @@ function render() {
   // when old entries roll off. Object identity keeps presentation on new events.
   const events = game.dispatchLog.slice(lastLog?game.dispatchLog.indexOf(lastLog)+1:0);
   lastLog = game.dispatchLog.at(-1)??null;
-  radioDesk.observe(game,events);
+  const liveAfter = liveFrom;
+  liveFrom = -Infinity;
+  radioDesk.observe(game,events,{liveFrom:liveAfter});
   $('.map-surface').classList.toggle('radio-speaking',Boolean(radioDesk.current));
   for (const event of events) {
     const job=game.deliveryById(event.deliveryId);
@@ -641,7 +688,8 @@ function render() {
       const rider=game.couriers.find(c=>c.name===event.rider);$('#delivery-receipt').style.setProperty('--courier',rider?.color??'#367b69');
       text('#receipt-title',`${event.rider} · ${job.id.toUpperCase()}`);text('#receipt-address',job.dropoffAddress);text('#receipt-result',`+€${job.reward} · ${Math.round(event.quality*100)}% of the time window left`);receiptUntil=performance.now()+5000;
     }
-    if(sound&&!document.hidden){
+    if(event.action==='pass')text('#advance-status',event.deliveryId.toUpperCase()+' passed · no reputation lost');
+    if(sound&&!document.hidden&&event.at>=liveAfter){
       const rider=game.couriers.find(c=>c.name===event.rider);
       const edge=event.action.startsWith('event-')&&game.visualEdges.find(e=>e.streetName===event.place);
       const point=rider??(job?game.nodeById(job.pickupId):edge?game.nodeById(edge.a):null);
@@ -660,7 +708,21 @@ function frame(now) {
     if (!document.hidden && !$('#postcard-dialog').open) {
       if ($('#intro').open && game.fullCity && dailyMinute !== Math.floor(Date.now() / 60000)) updateDaily();
       accumulator += delta;
-      while (accumulator >= FIXED_STEP) { game.update(FIXED_STEP); accumulator -= FIXED_STEP; }
+      const before = game.deliveries.length;
+      while (accumulator >= FIXED_STEP) {
+        game.update(FIXED_STEP); accumulator -= FIXED_STEP;
+        // A scheduled puzzle offer is a decision point, even when the
+        // player chose continuous play. Preserve any open draft.
+        if (game.puzzle && game.deliveries.length > before) {
+          const job = game.deliveries[before];
+          accumulator = 0;
+          game.dispatch({type:'pause',paused:true});
+          if (!broadcastDraft) select(job.id, true);
+          text('#advance-status', 'Paused · ' + job.story.title + ' arrived');
+          saveShift();
+          break;
+        }
+      }
       renderer.draw();
       if (now - lastUI > 125) { render();audio.update(game,{feasibility,panFor:soundPan});renderListening(); lastUI = now; }
       if (!game.gameOver) saveShift(true);
@@ -673,8 +735,49 @@ function frame(now) {
 document.querySelectorAll('[data-radio]').forEach(button => button.addEventListener('click', () => previewOrBroadcast(button.dataset.radio)));
 $('#cancel-preview').addEventListener('click',()=>{broadcastDraft=null;renderSelection();});
 $('#preferred-rider').addEventListener('change',event=>act({type:'prefer',jobId:game.selectedDeliveryId,riderId:event.target.value||null}));
+function showNextUnsent() {
+  const jobs = game.activeDeliveries().filter(job => job.status==='waiting' && !job.called);
+  const at = jobs.findIndex(job => job.id === game.selectedDeliveryId);
+  const job = at < 0 ? nextUnsent(game) : jobs[(at + 1) % jobs.length];
+  if (job && job.id !== game.selectedDeliveryId) {
+    select(job.id);
+    if(innerWidth>850) {
+      cards.get(job.id)?.querySelector('.job-select').focus({preventScroll:true});
+      cards.get(job.id)?.scrollIntoView({block:'nearest',behavior:'instant'});
+    }
+  }
+}
+$('#next-unsent').addEventListener('click',showNextUnsent);
+$('#advance').addEventListener('click', () => {
+  if (broadcastDraft || document.hidden || document.querySelector('dialog[open]')) return;
+  const result = advanceToEvent(game);
+  if (!result) return;
+  accumulator=0; lastTime=performance.now();
+  audio.cancel();liveFrom=game.elapsed;
+  if (result.newJob) {
+    select(result.newJob, true);
+    if(innerWidth>850) {
+      cards.get(result.newJob)?.querySelector('.job-select').focus({preventScroll:true});
+      cards.get(result.newJob)?.scrollIntoView({block:'nearest',behavior:'instant'});
+    } else {
+      scrollDeskTarget($('#contract-title'));
+      $('#contract-title').focus({preventScroll:true});
+    }
+  }
+  else { render(); renderer.draw(true); }
+  const job=result.jobId?.toUpperCase() ?? 'Job';
+  const activity = {
+    spawn:'New job '+(result.newJob?.toUpperCase() ?? ''), claim:job+' accepted', complete:job+' delivered',
+    fail:job+' missed', pass:job+' passed', limit:'Clock paused', closing:'Closing',
+    'rider-restless':'Check riders', 'rider-warning':'Rider warning', 'rider-left':'Rider left',
+    'event-forecast':'Roadworks ahead', 'event-start':'Roadworks', 'event-end':'Road reopened',
+    'radio-on':'Rider back', upgrade:'Upgrade ready', finished:'Shift complete'
+  }[result.reason] ?? 'Paused';
+  text('#advance-status', `${activity} · +${result.seconds.toFixed(1)}s`);
+  if(!game.gameOver)saveShift();
+});
 $('#next-job').addEventListener('click', () => {
-  const next = game.activeDeliveries().find(d => d.status === 'waiting') ?? game.activeDeliveries()[0];
+  const next = nextUnsent(game) ?? game.activeDeliveries().find(d => d.status === 'waiting') ?? game.activeDeliveries()[0];
   if (next) select(next.id);
 });
 $('#withdraw').addEventListener('click', () => act({ type: 'radio', jobId: game.selectedDeliveryId, channel: 'off' }));
@@ -732,6 +835,17 @@ function updateDaily() {
 }
 
 function updateSetupBrief() {
+  const shared = !preparingFresh && game.puzzle;
+  $('#regular-shift').hidden=!shared;
+  $('#start-region-field').hidden=!game.fullCity||Boolean(shared);
+  $('#length-field').hidden=$('#setup-stamps').hidden=Boolean(shared);
+  text('#setup-title',shared ? shared.name : 'Choose your shift');
+  text('.setup-intro',shared ? shared.area+' · '+shared.brief+' Unclaimed offers cost no reputation. Bonuses are nonrefundable.' : 'You make the radio calls. Three couriers decide which jobs to take.');
+  if (shared) {
+    $('#locality-note').hidden=true;
+    text('#prepare-shift',`Play puzzle · €${shared.goal} net in 60s ↗`);
+    return;
+  }
   const targets=preparingFresh?(game.fullCity?[6,26]:[5,24]):game.capacityDemand?[6,26]:game.logistics?[4,18]:[5,24];
   $('#shift-length').options[0].textContent=`3 minutes · ${targets[0]} deliveries`;
   $('#shift-length').options[1].textContent=`9 minutes · ${targets[1]} deliveries`;
@@ -749,7 +863,7 @@ function openNewShift(canContinue) {
   updateSetupBrief();
   updateDaily();
   $('.setup-note').textContent = canContinue && saves.record
-    ? 'Starting work on a new desk will replace your saved shift.'
+    ? 'Changing an offer, broadcasting or starting the clock replaces the saved shift.'
     : 'Clock stays paused until you press Start shift.';
   $('#continue-shift').hidden = !canContinue;
   $('#resume-saved').hidden = $('#resume-summary').hidden = $('#resume-note').hidden = true;
@@ -781,7 +895,10 @@ function prepareShift() {
   const reuse=!saveEnabled&&preserve&&game.paused&&game.mode===$('#shift-length').value
     &&(!game.fullCity||game.startRegion===$('#start-region').value);
   saveEnabled=true;
-  if(reuse){$('#intro').close();accumulator=0;lastTime=performance.now();}
+  if(reuse){
+    $('#intro').close();accumulator=0;lastTime=performance.now();
+    if(game.puzzle && innerWidth<=850)scrollDeskTarget($('#work-title'));
+  }
   else {
     const seed=preserve?game.seed:createSeed();
     begin($('#shift-length').value,seed,undefined,null,preserve?game.ruleset:undefined);
@@ -801,6 +918,20 @@ function requestStart(start) {
     dialog.showModal();
   } else start();
 }
+function startPuzzle(puzzle) {
+  if(!puzzle)return;
+  requestStart(() => {
+    saveEnabled=true;
+    begin('training',puzzle.seed,puzzle.district,null,PUZZLE_RULESET);
+    if(innerWidth<=850)scrollDeskTarget($('#work-title'));
+    saveShift();
+    if(sound){audio.ensure();audio.cue('start');}
+  });
+}
+$('#open-puzzles').addEventListener('click',()=>openPuzzleBook(postcards.readCollection(),startPuzzle));
+$('#close-puzzles').addEventListener('click',()=>$('#puzzle-book').close());
+$('#next-puzzle').addEventListener('click',()=>startPuzzle(PUZZLES[PUZZLES.indexOf(game.puzzle)+1]));
+$('#regular-shift').addEventListener('click',()=>{preparingFresh=true;updateSetupBrief();});
 $('#prepare-shift').addEventListener('click', () => requestStart(prepareShift));
 $('#daily-shift').addEventListener('click', () => {
   if (!daily) return;
@@ -852,6 +983,7 @@ $('#region-view').addEventListener('change',event=>{
 });
 function focusContract(d) {
   $('#region-view').value='route';renderer.focusRegionId=null;
+  if(renderer.focusOfferPreview())return;
   const rider=game.courierById(d.courierId);
   const route=game.routeBetween(d.pickupId,d.dropoffId);
   const points=route.map(id=>game.nodeById(id));
@@ -859,6 +991,7 @@ function focusContract(d) {
   else if(game.tick===0)points.push(game.nodeById(game.depotNodeId));
   renderer.focusBounds({x1:Math.min(...points.map(p=>p.x))-45,y1:Math.min(...points.map(p=>p.y))-45,x2:Math.max(...points.map(p=>p.x))+45,y2:Math.max(...points.map(p=>p.y))+45});
 }
+$('#show-tour').addEventListener('click',()=>$('#find-route').click());
 $('#find-route').addEventListener('click',()=>{
   const d=game.deliveryById(game.selectedDeliveryId);if(!d)return;
   focusContract(d);
@@ -944,8 +1077,12 @@ window.addEventListener('keydown', event => {
   const radio = event.target.closest?.('[data-radio]');
   // Holding Enter generates repeated native clicks. Sending must always
   // require a new key press, even when the preview updates under focus.
-  if (radio && event.repeat && event.key === 'Enter') event.preventDefault();
+  if ((radio || event.target.id === 'advance') && event.repeat && event.key === 'Enter') event.preventDefault();
   if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.('input,textarea,select,[contenteditable=true]') || dialogs.some(id => $(id).open)) return;
+  if (!broadcastDraft && !event.shiftKey && !document.querySelector('dialog[open]')) {
+    if (event.key === 'n') {event.preventDefault();showNextUnsent();return;}
+    if (event.key === 'j' && !$('#advance').hidden) {event.preventDefault();$('#advance').click();return;}
+  }
   const queued = event.target.closest?.('.job-select');
   if (queued && ['ArrowDown','ArrowUp','Home','End'].includes(event.key)) {
     event.preventDefault();
@@ -1024,7 +1161,10 @@ try {
   $('#prepare-shift').dataset.start = $('#shift-length').value;
   const requestedRuleset=params.get('ruleset');
   const ruleset=(inner?['berlin-dispatch-v2',GEOGRAPHIC_RULESET]:FULL_CITY_RULESETS).includes(requestedRuleset)?requestedRuleset:undefined;
-  begin(Object.hasOwn(SHIFT_MODES, params.get('mode')) ? params.get('mode') : 'training', params.get('seed') || createSeed(),undefined,null,ruleset);
+  const puzzle=!inner && (PUZZLES.find(p=>p.id===params.get('puzzle')) ??
+    (ruleset===PUZZLE_RULESET && puzzleBySeed(params.get('seed'))));
+  if(puzzle)begin('training',puzzle.seed,puzzle.district,null,PUZZLE_RULESET);
+  else begin($('#shift-length').value,params.get('seed') || createSeed(),undefined,null,ruleset===PUZZLE_RULESET?undefined:ruleset);
   $('.setup-bike').replaceChildren(createBikeIconElement('cargo'));
   checkSavedShift();
   updateDaily();

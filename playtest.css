@@ -54,3 +54,11 @@ dialog{border:1px solid #d1d9ce;border-radius:6px;padding:28px;background:#fcfbf
 #adjustment-estimates dl > div { display: flex; justify-content: space-between; gap: 6px; }
 #adjustment-estimates dd { margin: 0; color: #26574a; font-weight: 650; font-variant-numeric: tabular-nums; }
 .outlook-row strong { color: var(--ink); }
+
+#parcel-note {font-size:11px;line-height:1.35;color:#526354;margin:6px 0}
+#parcel-note strong {color:#284b3e;font-weight:750;margin-right:.25em}
+#show-tour {color:#175949;margin-right:10px;font-weight:700}
+.desk-layout:has(#broadcast-preview:not([hidden])) .radio-exchange {visibility:hidden}
+.forecast-tools {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.forecast-tools #show-tour {font-size:12px;padding:4px 0;margin:0}
+@media(max-width:850px) {.forecast-tools #show-tour {min-height:44px}}
